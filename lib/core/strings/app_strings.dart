@@ -470,7 +470,7 @@ abstract final class AppStrings {
   // (`BL-150` ④) — `A5-D2` requires the draft label to be visible on the
   // page itself, not only in this comment. Do not edit any wording here
   // without going through the owner first (root `CLAUDE.md` "เมื่อไหร่หยุด").
-  static const String privacyDraftBadge = 'ฉบับร่าง — รอเจ้าของ';
+  static const String privacyDraftBadge = 'ฉบับร่าง — อยู่ระหว่างตรวจสอบ';
   static const String privacyPageTitle = 'ข้อมูลส่วนตัวของคุณ';
   static const String privacyControllerBody =
       'ผู้เก็บและดูแลข้อมูลนี้คือ FrameShine โดย ชโนทัย ดวงระหว้า';

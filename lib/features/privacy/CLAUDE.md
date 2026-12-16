@@ -18,7 +18,7 @@ presentation/
   notice to be readable at the moment data is collected, which cannot be
   gated behind a session.
 - 🔴 **This is a draft, not the legal-reviewed final text** —
-  `AppStrings.privacyDraftBadge` ("ฉบับร่าง — รอเจ้าของ") is rendered on the
+  `AppStrings.privacyDraftBadge` ("ฉบับร่าง — อยู่ระหว่างตรวจสอบ") is rendered on the
   page itself, not left as a source comment (`ADR-0020` Amendment 5 A5-D2).
   `SCR-07` AC-5 stays open in `docs/screens.yaml` until `BACKLOG.md` BL-150
   ④ (the owner's legal-reviewed copy) lands — closing AC-5 before that

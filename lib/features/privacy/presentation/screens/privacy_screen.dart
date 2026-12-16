@@ -13,7 +13,7 @@ import '../../../../core/widgets/gradient_background.dart';
 /// data is collected, and PDPA doesn't require a session to read it.
 ///
 /// 🔴 **Draft, not final** — `AppStrings.privacyDraftBadge` ("ฉบับร่าง —
-/// รอเจ้าของ") is part of this page's rendered output on purpose (A5-D2), not
+/// อยู่ระหว่างตรวจสอบ") is part of this page's rendered output on purpose (A5-D2), not
 /// a source comment. The body text is `ADR-0020` D11 with exactly two
 /// bullet lines removed (TikTok/Omise, both false since `ADR-0029`) — see
 /// `AppStrings`' Privacy block for the line-by-line provenance. Do not

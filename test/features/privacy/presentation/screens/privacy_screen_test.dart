@@ -42,6 +42,17 @@ void main() {
     expect(find.text(AppStrings.privacyDraftBadge), findsOneWidget);
   });
 
+  testWidgets('draft badge reads "อยู่ระหว่างตรวจสอบ" and never "รอเจ้าของ" '
+      '(SCR-09 AC-9: wording a user sees must not name the owner)', (
+    tester,
+  ) async {
+    await _useTallSurface(tester);
+    await tester.pumpWidget(_harness());
+
+    expect(find.text('ฉบับร่าง — อยู่ระหว่างตรวจสอบ'), findsOneWidget);
+    expect(find.textContaining('รอเจ้าของ'), findsNothing);
+  });
+
   testWidgets('renders every D11-minus-two-lines section verbatim', (
     tester,
   ) async {
