@@ -166,7 +166,7 @@ abstract final class AppStrings {
   static const String homeSectionAllPosters = 'โปสเตอร์ทั้งหมด';
   // `homeNav*` moved off home-only meaning under SCR-07 B7 — they now label
   // `core/widgets/app_bottom_nav_bar.dart`'s 3 tabs, shared by Home, the
-  // orders placeholder, and Profile. Names kept as `homeNav*` (not renamed
+  // orders screen, and Profile. Names kept as `homeNav*` (not renamed
   // to `navHome`/`navProfile`) because they still read correctly and a
   // rename would be pure churn — see `core/CLAUDE.md`'s note on genuinely
   // shared wording keeping one constant across features.

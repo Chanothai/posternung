@@ -55,3 +55,14 @@ presentation/
 - Until `SCR-08` lands nothing writes `PAYMENT_REVIEW`, so on a device only
   "รอชำระเงิน" and "หมดเวลาชำระ" are reachable — the other states are proven by
   tests only.
+- 🔴 **`ordersViewModelProvider` is `autoDispose` — the list's lifetime is the
+  screen's.** It deliberately does not watch the session: `/orders` sits under
+  `AuthGate`, and the router is a flat `GoRoute` tree, so leaving the tab or
+  signing out unmounts the screen and drops the state. If the tab ever moves
+  into a `StatefulShellRoute` (which keeps branches alive) this must be
+  revisited — user B would see user A's list again.
+- 🔴 **After every `await` in the view model, check `ref.mounted` before
+  writing `state`** (`refresh()` / `retry()` do). A pull-to-refresh still in
+  flight when the buyer switches tab otherwise throws
+  `UnmountedRefException`. Same convention as
+  `checkout/.../reserve_listing_view_model.dart`.
