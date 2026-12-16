@@ -383,7 +383,7 @@ abstract final class AppStrings {
   /// `is_payment_overdue` is a display value, nothing was written (A7-D3,
   /// BL-193).
   static const String ordersOverdueNote =
-      'คำสั่งซื้อนี้ยังไม่ถูกยกเลิกในระบบ '
+      'คำสั่งซื้อยังไม่ถูกยกเลิกในระบบ '
       'หากโอนเงินแล้วโปรดติดต่อ LINE $supportLineId';
   static const String ordersRejectedReasonPrefix = 'เหตุผล: ';
   static const String ordersCarrierPrefix = 'ขนส่ง: ';

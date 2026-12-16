@@ -25,7 +25,6 @@ class CopyIconButton extends StatelessWidget {
       tooltip: tooltip,
       icon: const Icon(Icons.copy_rounded, size: AppDimens.iconSm),
       color: AppColors.textSecondary,
-      visualDensity: VisualDensity.compact,
       onPressed: () async {
         final messenger = ScaffoldMessenger.of(context);
         await Clipboard.setData(ClipboardData(text: value));

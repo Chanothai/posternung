@@ -25,6 +25,18 @@ class OrdersScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final orders = ref.watch(ordersViewModelProvider);
 
+    // A refresh that failed while orders are on screen: keep the list and
+    // say so on the side, instead of swapping it for the error page.
+    ref.listen(ordersViewModelProvider, (_, next) {
+      if (next.hasValue && next.hasError && !next.isLoading) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(content: Text(AppStrings.ordersErrorTitle)),
+          );
+      }
+    });
+
     return TabBackToHomeScope(
       child: Scaffold(
         backgroundColor: AppColors.surfaceDark,
@@ -50,6 +62,10 @@ class OrdersScreen extends ConsumerWidget {
                   const SizedBox(height: AppSpacing.md),
                   Expanded(
                     child: orders.when(
+                      // A failure stacked on a previous list keeps the list
+                      // (the SnackBar above reports it); only "no data at
+                      // all" gets the error page.
+                      skipError: true,
                       loading: () =>
                           const Center(child: CircularProgressIndicator()),
                       error: (error, _) => _Scrollable(

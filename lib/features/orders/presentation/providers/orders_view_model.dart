@@ -16,6 +16,11 @@ class OrdersViewModel extends AsyncNotifier<PaginatedOrders> {
 
   /// Pull-to-refresh / retry. Doesn't flip to `AsyncLoading` first, so the
   /// list stays on screen while `RefreshIndicator` spins.
+  ///
+  /// If the fetch fails while a list is already on screen, Riverpod stacks
+  /// the error on the previous value (`hasValue` and `hasError` both true —
+  /// pinned by the view-model test), so the screen keeps the list and says
+  /// so on the side (`ADR-0036` D1 — the same `!hasValue` intent).
   Future<void> refresh() async {
     state = await AsyncValue.guard(_fetch);
   }
@@ -28,8 +33,15 @@ class OrdersViewModel extends AsyncNotifier<PaginatedOrders> {
   }
 }
 
+/// 🔴 `autoDispose`: a plain `AsyncNotifierProvider` is **not**
+/// auto-disposing in Riverpod 3 (same finding as `checkoutViewModelProvider`,
+/// F1). Without it the list outlives the screen — user B signing in on the
+/// same process would see user A's orders until a manual refresh, and an
+/// order placed while the tab was away would not appear on return. The
+/// orders tab sits behind `AuthGate`, so sign-out unmounts it and drops
+/// this state with it.
 final ordersViewModelProvider =
-    AsyncNotifierProvider<OrdersViewModel, PaginatedOrders>(
+    AsyncNotifierProvider.autoDispose<OrdersViewModel, PaginatedOrders>(
       OrdersViewModel.new,
       // Riverpod 3 would otherwise retry a failed build() 10x on its own;
       // this screen has an explicit retry button (same as
