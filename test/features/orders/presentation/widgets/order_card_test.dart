@@ -33,33 +33,39 @@ Set<String> _tooltips(WidgetTester tester) => tester
 
 void main() {
   group('the six badges + the neutral one (A7-D7 wording)', () {
+    // 🔴 Literals copied character for character from ADR-0035 Amendment 7
+    // A7-D7 — NOT `AppStrings.*`: comparing the constant with itself would
+    // stay green when the wording drifts. D1 removed the slip from the app,
+    // so the words say "การชำระเงิน", never "สลิป".
     final cases = <String, (OrderSummary, String)>{
-      'awaiting payment': (
-        orderSummaryFixture(),
-        AppStrings.ordersStatusAwaitingPayment,
-      ),
+      'awaiting payment': (orderSummaryFixture(), 'รอชำระเงิน'),
       'payment overdue': (
         orderSummaryFixture(isPaymentOverdue: true),
-        AppStrings.ordersStatusPaymentOverdue,
+        'หมดเวลาชำระ',
       ),
       'payment review': (
         orderSummaryFixture(status: OrderStatus.paymentReview),
-        AppStrings.ordersStatusPaymentReview,
+        'รอตรวจสอบการชำระเงิน',
       ),
       'awaiting shipment': (
         orderSummaryFixture(status: OrderStatus.awaitingShipment),
-        AppStrings.ordersStatusAwaitingShipment,
+        'ยืนยันการชำระเงินแล้ว รอจัดส่ง',
       ),
       'payment rejected': (
         orderSummaryFixture(
           status: OrderStatus.cancelled,
           paymentStatus: OrderPaymentStatus.rejected,
+          cancellationReason: 'ยอดโอนไม่ตรงกับคำสั่งซื้อ',
         ),
-        AppStrings.ordersStatusPaymentRejected,
+        'การชำระเงินถูกปฏิเสธ',
       ),
       'shipped': (
-        orderSummaryFixture(status: OrderStatus.shipped),
-        AppStrings.ordersStatusShipped,
+        orderSummaryFixture(
+          status: OrderStatus.shipped,
+          carrier: 'Kerry',
+          trackingNo: 'KE123456',
+        ),
+        'จัดส่งแล้ว',
       ),
     };
 
@@ -71,7 +77,25 @@ void main() {
         for (final other in cases.values.map((v) => v.$2)) {
           if (other != c.$2) expect(find.text(other), findsNothing);
         }
+        // No card, in any state, talks about a slip (A7-D7).
+        final texts = tester
+            .widgetList<Text>(find.byType(Text))
+            .map((t) => t.data ?? '')
+            .join('\n');
+        expect(texts, isNot(contains('สลิป')));
       });
+    });
+
+    test('the app strings are exactly those literals', () {
+      expect(AppStrings.ordersStatusAwaitingPayment, 'รอชำระเงิน');
+      expect(AppStrings.ordersStatusPaymentOverdue, 'หมดเวลาชำระ');
+      expect(AppStrings.ordersStatusPaymentReview, 'รอตรวจสอบการชำระเงิน');
+      expect(
+        AppStrings.ordersStatusAwaitingShipment,
+        'ยืนยันการชำระเงินแล้ว รอจัดส่ง',
+      );
+      expect(AppStrings.ordersStatusPaymentRejected, 'การชำระเงินถูกปฏิเสธ');
+      expect(AppStrings.ordersStatusShipped, 'จัดส่งแล้ว');
     });
 
     test('the seven labels are distinct strings', () {
