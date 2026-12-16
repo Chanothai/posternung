@@ -15,7 +15,7 @@ import '../../features/checkout/presentation/providers/checkout_flow_provider.da
 import '../../features/checkout/presentation/screens/checkout_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/onboarding/presentation/onboarding_entry_gate.dart';
-import '../../features/orders/presentation/screens/orders_placeholder_screen.dart';
+import '../../features/orders/presentation/screens/orders_screen.dart';
 import '../../features/poster/presentation/screens/poster_detail_screen.dart';
 import '../../features/privacy/presentation/screens/privacy_screen.dart';
 import '../../features/profile/presentation/screens/profile_screen.dart';
@@ -30,8 +30,7 @@ Widget buildHomeScreen(BuildContext context) => const HomeScreen();
 
 /// Same reasoning as [buildHomeScreen] — the orders tab (SCR-07 B7) sits
 /// behind `AuthGate` too, since a signed-out visitor has no orders.
-Widget buildOrdersScreen(BuildContext context) =>
-    const OrdersPlaceholderScreen();
+Widget buildOrdersScreen(BuildContext context) => const OrdersScreen();
 
 /// Same reasoning as [buildHomeScreen] — the profile tab (SCR-07 B7) reads
 /// `AuthUser`, which only exists once signed in.

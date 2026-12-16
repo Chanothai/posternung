@@ -20,7 +20,7 @@ import '../../../../core/widgets/gradient_background.dart';
 /// paraphrase any of it without the owner (root `CLAUDE.md` "เมื่อไหร่หยุด").
 ///
 /// No `data/`/`domain/` folder: this screen renders static strings only,
-/// same reasoning as `OrdersPlaceholderScreen`/`ProfileScreen` (root
+/// same reasoning as `OrdersScreen`/`ProfileScreen` (root
 /// `CLAUDE.md` "a feature only has the layers it needs").
 class PrivacyScreen extends StatelessWidget {
   const PrivacyScreen({super.key});

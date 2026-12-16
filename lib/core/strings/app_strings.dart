@@ -335,15 +335,62 @@ abstract final class AppStrings {
   static const String externalLinkDialogCancelCta = 'ยกเลิก';
   static const String externalLinkDialogConfirmCta = 'เปิดลิงก์';
 
-  // --- Orders (SCR-07 B7) ---
-  // Placeholder only — `OrdersPlaceholderScreen` has no `GET /orders` call
-  // behind it yet. SCR-09 replaces this with the real list; A4-D1 is
-  // explicit that `OrderCreatedView` must never route here, since a screen
-  // saying "no orders yet" right after placing one would read as the order
-  // not existing.
-  static const String ordersPlaceholderTitle = 'ยังไม่มีคำสั่งซื้อ';
-  static const String ordersPlaceholderBody =
-      'คำสั่งซื้อของคุณจะแสดงที่นี่เมื่อพร้อมใช้งาน';
+  // --- Orders (SCR-09 small version, ADR-0035 Amendment 7) ---
+  // Wording of the six badges and their notes is A7-D7 (owner-approved):
+  // "การชำระเงิน", never "สลิป" (D1 removed the slip from the app).
+
+  /// LINE account that stands in for a "report a problem" button (A7-D5 —
+  /// same account as the PDPA channel, `ADR-0020` D15). Shown as text with a
+  /// copy button; there is deliberately no deep link (no `url_launcher`).
+  static const String supportLineId = '@frameshine';
+
+  static const String ordersTitle = 'คำสั่งซื้อของฉัน';
+  static const String ordersEmptyTitle = 'ยังไม่มีคำสั่งซื้อ';
+  static const String ordersEmptyBody =
+      'เมื่อคุณสั่งซื้อโปสเตอร์ รายการจะมาแสดงที่นี่';
+  static const String ordersErrorTitle = 'โหลดคำสั่งซื้อไม่สำเร็จ';
+  static const String ordersErrorBody =
+      'เกิดข้อผิดพลาดบางอย่าง กรุณาลองใหม่อีกครั้ง';
+  static const String ordersErrorRetryCta = 'ลองใหม่';
+  static const String ordersTruncatedPrefix = 'แสดง ';
+  static const String ordersTruncatedMiddle = ' รายการล่าสุด จากทั้งหมด ';
+  static const String ordersTruncatedSuffix = ' รายการ';
+
+  static const String ordersSupportNotice =
+      'มีปัญหาหรือคำถามเกี่ยวกับคำสั่งซื้อ ติดต่อ LINE $supportLineId';
+  static const String ordersCopyLineTooltip = 'คัดลอก LINE ID';
+  static const String ordersCopyLineDone = 'คัดลอก LINE ID แล้ว';
+
+  static const String ordersCopyOrderNoTooltip = 'คัดลอกเลขคำสั่งซื้อ';
+  static const String ordersCopyOrderNoDone = 'คัดลอกเลขคำสั่งซื้อแล้ว';
+  static const String ordersCopyTrackingTooltip = 'คัดลอกเลขพัสดุ';
+  static const String ordersCopyTrackingDone = 'คัดลอกเลขพัสดุแล้ว';
+
+  static const String ordersStatusAwaitingPayment = 'รอชำระเงิน';
+  static const String ordersStatusPaymentOverdue = 'หมดเวลาชำระ';
+  static const String ordersStatusPaymentReview = 'รอตรวจสอบการชำระเงิน';
+  static const String ordersStatusAwaitingShipment =
+      'ยืนยันการชำระเงินแล้ว รอจัดส่ง';
+  static const String ordersStatusPaymentRejected = 'การชำระเงินถูกปฏิเสธ';
+  static const String ordersStatusShipped = 'จัดส่งแล้ว';
+
+  /// Neutral badge for COMPLETED, a CANCELLED that is not a rejected
+  /// payment, DISPUTED, REFUNDED and any status this build doesn't know.
+  /// Says nothing about *why* — see `orderDisplayStatusOf`.
+  static const String ordersStatusOther = 'สถานะอื่น ๆ';
+
+  /// 🔴 Must never say the order was cancelled or the poster released —
+  /// `is_payment_overdue` is a display value, nothing was written (A7-D3,
+  /// BL-193).
+  static const String ordersOverdueNote =
+      'คำสั่งซื้อนี้ยังไม่ถูกยกเลิกในระบบ '
+      'หากโอนเงินแล้วโปรดติดต่อ LINE $supportLineId';
+  static const String ordersRejectedReasonPrefix = 'เหตุผล: ';
+  static const String ordersCarrierPrefix = 'ขนส่ง: ';
+  static const String ordersTrackingPrefix = 'เลขพัสดุ: ';
+  static const String ordersShippedProblemNote =
+      'พบปัญหาเกี่ยวกับสินค้า ติดต่อ LINE $supportLineId '
+      'ภายใน 7 วันหลังจัดส่ง';
 
   // --- Profile (SCR-07 B7) ---
   // `profilePhoneLoginLabel` is what a phone-authenticated user sees in
@@ -509,7 +556,7 @@ abstract final class AppStrings {
   static const String privacyContactHeading =
       'อยากดูหรืออยากให้ลบ ติดต่อที่ไหน';
   static const String privacyContactBody1 =
-      'ทักมาที่ LINE @frameshine บอกเบอร์หรืออีเมลที่ใช้สั่งซื้อ';
+      'ทักมาที่ LINE $supportLineId บอกเบอร์หรืออีเมลที่ใช้สั่งซื้อ';
   static const String privacyContactBody2 =
       'เราจะตอบกลับภายใน 30 วัน นับจากวันที่ได้รับคำขอ';
   static const String privacyContactBody3 =

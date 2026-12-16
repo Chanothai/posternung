@@ -36,3 +36,28 @@ String formatThbPrice(String? price, {String fallback = '฿-'}) {
   final sign = isNegative ? '-' : '';
   return '฿$sign$buffer$decimalPart';
 }
+
+/// Same output as [formatThbPrice] for a well-formed decimal string, but
+/// **never goes through `num`/`double`** — the digits are grouped as text.
+/// Used where the amount is the buyer's own money on a list (SCR-09), so a
+/// 17+ digit value can't be silently rounded by a binary float
+/// (`poster-database`: money travels as a decimal string). Anything that is
+/// not `-?digits(.digits)?` falls back to [fallback], never throws.
+String formatThbDecimal(String? amount, {String fallback = '฿-'}) {
+  if (amount == null) return fallback;
+  final match = RegExp(r'^(-?)(\d+)(?:\.(\d+))?$').firstMatch(amount.trim());
+  if (match == null) return fallback;
+
+  final sign = match.group(1)!;
+  final digits = match.group(2)!;
+  var decimals = match.group(3) ?? '';
+  if (decimals.length < 2) decimals = decimals.padRight(2, '0');
+
+  final buffer = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    final remaining = digits.length - i;
+    if (i > 0 && remaining % 3 == 0) buffer.write(',');
+    buffer.write(digits[i]);
+  }
+  return '฿$sign$buffer.$decimals';
+}

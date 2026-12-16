@@ -73,8 +73,8 @@ abstract final class AppRoutes {
   /// Call sites use this instead of interpolating a path themselves.
   static String posterDetail(String posterId) => '/posters/$posterId';
 
-  /// The orders tab (SCR-07 B7). Placeholder screen only until SCR-09 wires
-  /// up `GET /orders` — same `AuthGate` shape as [homePath], since a
+  /// The orders tab (SCR-09 — `GET /orders`, the buyer's own list). Same
+  /// `AuthGate` shape as [homePath], since a
   /// signed-out visitor has no orders to place either. Carries nothing:
   /// there is no argument this screen could render differently on.
   static const String ordersPath = '/orders';

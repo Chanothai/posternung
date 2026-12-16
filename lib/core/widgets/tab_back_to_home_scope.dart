@@ -10,7 +10,7 @@ import '../router/app_routes.dart';
 /// it doesn't leave the app. `canPop: false` means the pop is always
 /// intercepted (`didPop` is always `false`), so there is only one branch.
 ///
-/// Used by `OrdersPlaceholderScreen`/`ProfileScreen` — the Home tab itself
+/// Used by `OrdersScreen`/`ProfileScreen` — the Home tab itself
 /// doesn't need this (`/home` is already where a pop would land).
 class TabBackToHomeScope extends StatelessWidget {
   const TabBackToHomeScope({required this.child, super.key});
