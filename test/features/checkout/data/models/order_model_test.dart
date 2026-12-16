@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:posternung/features/checkout/data/models/order_model.dart';
-import 'package:posternung/features/checkout/domain/entities/order_status.dart';
+import 'package:posternung/core/catalog/order_status.dart';
 
 Map<String, dynamic> _json({required String status}) => {
   'id': 'o1',

@@ -10,7 +10,7 @@ import 'package:posternung/core/theme/app_colors.dart';
 import 'package:posternung/core/theme/app_theme.dart';
 import 'package:posternung/features/checkout/presentation/checkout_flow_observer.dart';
 import 'package:posternung/features/checkout/domain/entities/order.dart';
-import 'package:posternung/features/checkout/domain/entities/order_status.dart';
+import 'package:posternung/core/catalog/order_status.dart';
 import 'package:posternung/features/checkout/domain/entities/reservation.dart';
 import 'package:posternung/features/checkout/domain/entities/shipping_address.dart';
 import 'package:posternung/features/checkout/domain/repositories/checkout_repository.dart';

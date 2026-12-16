@@ -20,7 +20,7 @@ import 'package:posternung/features/auth/presentation/screens/login_screen.dart'
 import 'package:posternung/features/auth/presentation/screens/otp_verification_screen.dart';
 import 'package:posternung/features/auth/presentation/screens/register_screen.dart';
 import 'package:posternung/features/checkout/domain/entities/order.dart';
-import 'package:posternung/features/checkout/domain/entities/order_status.dart';
+import 'package:posternung/core/catalog/order_status.dart';
 import 'package:posternung/features/checkout/domain/entities/reservation.dart';
 import 'package:posternung/features/checkout/presentation/providers/checkout_flow_provider.dart';
 import 'package:posternung/features/checkout/presentation/providers/checkout_view_model.dart';
