@@ -22,14 +22,20 @@ class OrdersViewModel extends AsyncNotifier<PaginatedOrders> {
   /// pinned by the view-model test), so the screen keeps the list and says
   /// so on the side (`ADR-0036` D1 — the same `!hasValue` intent).
   Future<void> refresh() async {
-    state = await AsyncValue.guard(_fetch);
+    final next = await AsyncValue.guard(_fetch);
+    // autoDispose: the buyer may have left the tab while this was in flight;
+    // writing `state` on a disposed notifier throws `UnmountedRefException`.
+    if (!ref.mounted) return;
+    state = next;
   }
 
   /// The error view's button: unlike [refresh] it shows the spinner again,
   /// because the screen currently has nothing else to show.
   Future<void> retry() async {
     state = const AsyncLoading();
-    state = await AsyncValue.guard(_fetch);
+    final next = await AsyncValue.guard(_fetch);
+    if (!ref.mounted) return; // see [refresh]
+    state = next;
   }
 }
 
