@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:posternung/core/router/app_routes.dart';
 import 'package:posternung/core/strings/app_strings.dart';
+import 'package:posternung/core/theme/app_theme.dart';
 import 'package:posternung/features/privacy/presentation/screens/privacy_screen.dart';
 
 /// Every `Text.data` on the page, closed-world (test-quality §4) — the
@@ -14,7 +15,46 @@ Set<String> _allTexts(WidgetTester tester) => tester
     .whereType<String>()
     .toSet();
 
+/// ADR-0020 D11 as Amendment 5 (A5-D1) says it must ship: the D11 block
+/// **minus** the TikTok and Omise lines, nothing reworded. Copied
+/// character for character from the ADR — NOT built from `AppStrings`, which
+/// would only prove the screen equals itself (a "30 วัน" -> "60 วัน" edit in
+/// `AppStrings` would pass). Editing any line here needs the owner's
+/// approval first; the wording has a legal dimension.
+const List<String> _adr0020D11MinusTwoLines = <String>[
+  // heading + controller
+  'ข้อมูลส่วนตัวของคุณ',
+  'ผู้เก็บและดูแลข้อมูลนี้คือ FrameShine โดย ชโนทัย ดวงระหว้า',
+  // เราเก็บอะไร
+  'เราเก็บอะไร',
+  'เบอร์โทรหรืออีเมลที่คุณใช้เข้าสู่ระบบ · ชื่อผู้รับ ที่อยู่ และเบอร์โทรที่คุณกรอกตอนสั่งซื้อ',
+  'เราไม่เก็บเลขบัตรประชาชน และไม่เก็บข้อมูลบัตรเครดิต',
+  // เก็บไปทำอะไร
+  'เก็บไปทำอะไร',
+  'เพื่อส่งของให้ถึงคุณ ออกใบเสร็จ และติดต่อกลับเมื่อมีปัญหาเรื่องคำสั่งซื้อ',
+  'เราเก็บเท่าที่จำเป็นต่อการซื้อขาย จึงไม่ได้ขอความยินยอมแยกอีกชั้น',
+  // ส่งให้ใครบ้าง (TikTok and Omise lines removed by A5-D1)
+  'ส่งให้ใครบ้าง',
+  '‣ Firebase ของ Google — เบอร์โทรหรืออีเมล เพื่อยืนยันตัวตนตอนเข้าสู่ระบบ',
+  '‣ Google Drive — ไฟล์ใบเสร็จที่มีชื่อคุณ ถูกสำรองไว้ในบัญชีของร้าน (ไม่มีที่อยู่ในใบเสร็จ)',
+  'เราไม่ขายข้อมูลของคุณให้ใคร',
+  // เก็บนานแค่ไหน
+  'เก็บนานแค่ไหน',
+  '‣ ที่อยู่และเบอร์ที่ใช้จัดส่ง — ลบออกจากระบบภายใน 90 วันหลังเรายืนยันว่าส่งถึงแล้ว',
+  '‣ ใบเสร็จและเอกสารการเงินที่มีชื่อคุณ — เก็บ 5 ปี ตามภาระทางบัญชีและภาษี ช่วงเวลานี้เราลบให้ไม่ได้แม้คุณจะขอ',
+  '‣ เบอร์/อีเมลที่ใช้เข้าสู่ระบบ — เก็บไว้ตราบที่บัญชีของคุณยังอยู่',
+  // อยากดูหรืออยากให้ลบ ติดต่อที่ไหน
+  'อยากดูหรืออยากให้ลบ ติดต่อที่ไหน',
+  'ทักมาที่ LINE @frameshine บอกเบอร์หรืออีเมลที่ใช้สั่งซื้อ',
+  'เราจะตอบกลับภายใน 30 วัน นับจากวันที่ได้รับคำขอ',
+  'ส่วนที่ลบไม่ได้ในช่วงนี้คือใบเสร็จและเอกสารการเงินตามที่บอกไว้ข้างบน',
+];
+
+/// A5-D2: the draft label is part of the page.
+const String _adr0020DraftBadge = 'ฉบับร่าง — อยู่ระหว่างตรวจสอบ';
+
 Widget _harness() => MaterialApp.router(
+  theme: AppTheme.dark(),
   routerConfig: GoRouter(
     initialLocation: '/',
     routes: [GoRoute(path: '/', builder: (_, _) => const PrivacyScreen())],
@@ -49,38 +89,17 @@ void main() {
     await _useTallSurface(tester);
     await tester.pumpWidget(_harness());
 
-    expect(find.text('ฉบับร่าง — อยู่ระหว่างตรวจสอบ'), findsOneWidget);
+    expect(find.text(_adr0020DraftBadge), findsOneWidget);
     expect(find.textContaining('รอเจ้าของ'), findsNothing);
   });
 
-  testWidgets('renders every D11-minus-two-lines section verbatim', (
-    tester,
-  ) async {
+  testWidgets('renders every D11-minus-two-lines line verbatim — compared '
+      'with the ADR\'s own text, not with AppStrings', (tester) async {
     await _useTallSurface(tester);
     await tester.pumpWidget(_harness());
 
-    for (final expected in <String>[
-      AppStrings.privacyPageTitle,
-      AppStrings.privacyControllerBody,
-      AppStrings.privacyWhatWeCollectHeading,
-      AppStrings.privacyWhatWeCollectBody1,
-      AppStrings.privacyWhatWeCollectBody2,
-      AppStrings.privacyWhyHeading,
-      AppStrings.privacyWhyBody1,
-      AppStrings.privacyWhyBody2,
-      AppStrings.privacyRecipientsHeading,
-      AppStrings.privacyRecipientFirebase,
-      AppStrings.privacyRecipientGoogleDrive,
-      AppStrings.privacyNoSellingData,
-      AppStrings.privacyRetentionHeading,
-      AppStrings.privacyRetentionShipping,
-      AppStrings.privacyRetentionFinancial,
-      AppStrings.privacyRetentionAccount,
-      AppStrings.privacyContactHeading,
-      AppStrings.privacyContactBody1,
-      AppStrings.privacyContactBody2,
-      AppStrings.privacyContactBody3,
-    ]) {
+    expect(_adr0020D11MinusTwoLines.length, 20);
+    for (final expected in _adr0020D11MinusTwoLines) {
       expect(find.text(expected), findsOneWidget, reason: 'missing: $expected');
     }
   });
@@ -121,38 +140,21 @@ void main() {
   });
 
   testWidgets(
-    'closed-world: every Text on the page is one of AppStrings\' Privacy '
-    'block entries or the draft badge — nothing else was added silently',
+    'closed-world: every Text on the page is one of the ADR-0020 D11 lines '
+    '(minus the two) or the draft badge — nothing else, nothing missing',
     (tester) async {
       await _useTallSurface(tester);
       await tester.pumpWidget(_harness());
 
-      const allowlist = <String>{
-        AppStrings.privacyDraftBadge,
-        AppStrings.privacyPageTitle,
-        AppStrings.privacyControllerBody,
-        AppStrings.privacyWhatWeCollectHeading,
-        AppStrings.privacyWhatWeCollectBody1,
-        AppStrings.privacyWhatWeCollectBody2,
-        AppStrings.privacyWhyHeading,
-        AppStrings.privacyWhyBody1,
-        AppStrings.privacyWhyBody2,
-        AppStrings.privacyRecipientsHeading,
-        AppStrings.privacyRecipientFirebase,
-        AppStrings.privacyRecipientGoogleDrive,
-        AppStrings.privacyNoSellingData,
-        AppStrings.privacyRetentionHeading,
-        AppStrings.privacyRetentionShipping,
-        AppStrings.privacyRetentionFinancial,
-        AppStrings.privacyRetentionAccount,
-        AppStrings.privacyContactHeading,
-        AppStrings.privacyContactBody1,
-        AppStrings.privacyContactBody2,
-        AppStrings.privacyContactBody3,
+      // Built from the ADR literals, not from `AppStrings`.
+      final allowlist = <String>{
+        _adr0020DraftBadge,
+        ..._adr0020D11MinusTwoLines,
       };
 
       final texts = _allTexts(tester);
       expect(texts.difference(allowlist), isEmpty);
+      expect(allowlist.difference(texts), isEmpty);
     },
   );
 

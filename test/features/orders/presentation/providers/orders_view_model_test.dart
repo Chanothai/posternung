@@ -31,6 +31,10 @@ void main() {
     ),
   ).thenAnswer((_) => answer());
 
+  /// `ordersViewModelProvider` is `autoDispose` — hold it open the way a
+  /// mounted screen does.
+  void keepAlive() => container.listen(ordersViewModelProvider, (_, _) {});
+
   setUp(() {
     repository = _MockRepository();
     container = ProviderContainer(
@@ -54,6 +58,7 @@ void main() {
 
   test('empty list is data, not an error', () async {
     stub(() async => pageOf(0));
+    keepAlive();
     final page = await container.read(ordersViewModelProvider.future);
     expect(page.items, isEmpty);
     expect(container.read(ordersViewModelProvider).hasError, isFalse);
@@ -62,6 +67,7 @@ void main() {
   test('a failure is an AsyncError carrying the OrderException — and the '
       'request is made once (no automatic retry)', () async {
     stub(() async => throw const OrderException(code: 'network_error'));
+    keepAlive();
 
     await expectLater(
       container.read(ordersViewModelProvider.future),
@@ -80,9 +86,20 @@ void main() {
     ).called(1);
   });
 
+  test('a first load that fails has no value to keep', () async {
+    stub(() async => throw const OrderException(code: 'server_error'));
+    keepAlive();
+    await expectLater(
+      container.read(ordersViewModelProvider.future),
+      throwsA(isA<OrderException>()),
+    );
+    expect(container.read(ordersViewModelProvider).hasValue, isFalse);
+  });
+
   test('refresh replaces the data without going through loading', () async {
     var calls = 0;
     stub(() async => pageOf(++calls));
+    keepAlive();
     await container.read(ordersViewModelProvider.future);
 
     final seen = <bool>[];
@@ -99,33 +116,36 @@ void main() {
     expect(seen, isNot(contains(true)));
   });
 
-  test(
-    'refresh that fails ends in AsyncError; retry recovers via loading',
-    () async {
-      var fail = false;
-      stub(() async {
-        if (fail) throw const OrderException(code: 'server_error');
-        return pageOf(1);
-      });
-      await container.read(ordersViewModelProvider.future);
+  test('refresh that fails keeps the previous list under the error; retry '
+      'recovers via loading', () async {
+    var fail = false;
+    stub(() async {
+      if (fail) throw const OrderException(code: 'server_error');
+      return pageOf(1);
+    });
+    keepAlive();
+    await container.read(ordersViewModelProvider.future);
 
-      fail = true;
-      await container.read(ordersViewModelProvider.notifier).refresh();
-      expect(container.read(ordersViewModelProvider).hasError, isTrue);
+    fail = true;
+    await container.read(ordersViewModelProvider.notifier).refresh();
+    final failed = container.read(ordersViewModelProvider);
+    expect(failed.hasError, isTrue);
+    // The list that was on screen is still there under the error.
+    expect(failed.hasValue, isTrue);
+    expect(failed.requireValue.items.length, 1);
 
-      fail = false;
-      final seen = <bool>[];
-      container.listen(
-        ordersViewModelProvider,
-        (_, next) => seen.add(next.isLoading),
-      );
-      await container.read(ordersViewModelProvider.notifier).retry();
+    fail = false;
+    final seen = <bool>[];
+    container.listen(
+      ordersViewModelProvider,
+      (_, next) => seen.add(next.isLoading),
+    );
+    await container.read(ordersViewModelProvider.notifier).retry();
 
-      expect(seen, contains(true));
-      expect(
-        container.read(ordersViewModelProvider).requireValue.items.length,
-        1,
-      );
-    },
-  );
+    expect(seen, contains(true));
+    expect(
+      container.read(ordersViewModelProvider).requireValue.items.length,
+      1,
+    );
+  });
 }

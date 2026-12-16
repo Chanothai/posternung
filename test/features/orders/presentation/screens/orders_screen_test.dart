@@ -154,6 +154,48 @@ void main() {
     ).called(2);
   });
 
+  testWidgets('pull-to-refresh that fails keeps the list on screen and says '
+      'so in a SnackBar — not the error page', (tester) async {
+    var fail = false;
+    stub(() async {
+      if (fail) throw const OrderException(code: 'network_error');
+      return PaginatedOrders(
+        items: [orderSummaryFixture(orderNo: 'PN-KEEP')],
+        total: 1,
+        limit: 100,
+        offset: 0,
+      );
+    });
+    await pump(tester);
+    expect(find.text('PN-KEEP'), findsOneWidget);
+
+    fail = true;
+    await tester.fling(find.byType(OrderCard), const Offset(0, 400), 1000);
+    await tester.pumpAndSettle();
+
+    expect(find.text('PN-KEEP'), findsOneWidget);
+    expect(find.byType(OrderCard), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(SnackBar),
+        matching: find.text(AppStrings.ordersErrorTitle),
+      ),
+      findsOneWidget,
+    );
+    // The error *page* — its retry button and body — is not shown.
+    expect(find.text(AppStrings.ordersErrorRetryCta), findsNothing);
+    expect(find.text(AppStrings.authErrorNetwork), findsNothing);
+  });
+
+  testWidgets('a first load that fails (nothing to keep) is still the '
+      'error page, with no SnackBar', (tester) async {
+    stub(() async => throw const OrderException(code: 'network_error'));
+    await pump(tester);
+
+    expect(find.text(AppStrings.ordersErrorRetryCta), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
   testWidgets('total > items.length: says it shows the latest N of M', (
     tester,
   ) async {

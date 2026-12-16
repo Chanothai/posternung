@@ -37,6 +37,31 @@ void main() {
       expect(e.shippedAt, DateTime.utc(2026, 12, 17, 9));
     });
 
+    // `is_payment_overdue` is the server's verdict (A7-D3). The mapper must
+    // carry it through untouched whatever `payment_due_at` says — dates 25
+    // years either side of any run time, so the clock can't decide it.
+    test('due date long past but the flag false -> NOT overdue', () {
+      final e = OrderSummaryModel.fromJson(
+        orderListItemJson(
+          paymentDueAt: '2001-01-01T00:00:00Z',
+          isPaymentOverdue: false,
+        ),
+      ).toEntity();
+      expect(e.paymentDueAt, DateTime.utc(2001));
+      expect(e.isPaymentOverdue, isFalse);
+    });
+
+    test('due date far in the future but the flag true -> overdue', () {
+      final e = OrderSummaryModel.fromJson(
+        orderListItemJson(
+          paymentDueAt: '2099-01-01T00:00:00Z',
+          isPaymentOverdue: true,
+        ),
+      ).toEntity();
+      expect(e.paymentDueAt, DateTime.utc(2099));
+      expect(e.isPaymentOverdue, isTrue);
+    });
+
     test('total_amount stays the decimal string — no number round trip', () {
       final json = orderListItemJson()
         ..['total_amount'] = '9007199254740993.10';

@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:posternung/core/catalog/order_status.dart';
 import 'package:posternung/core/strings/app_strings.dart';
+import 'package:posternung/core/utils/currency_formatter.dart';
 import 'package:posternung/features/orders/domain/entities/order_payment_status.dart';
 import 'package:posternung/features/orders/domain/entities/order_summary.dart';
+import 'package:posternung/features/orders/presentation/widgets/copy_icon_button.dart';
 import 'package:posternung/features/orders/presentation/widgets/order_card.dart';
+import 'package:posternung/features/orders/presentation/widgets/orders_support_notice.dart';
 
 import '../../../../support/clipboard_probe.dart';
 import '../../../../support/orders_fixtures.dart';
@@ -80,21 +83,76 @@ void main() {
     });
   });
 
-  group('AC-1 content', () {
-    testWidgets('order number, title, date and total from the decimal string', (
-      tester,
-    ) async {
+  group('A7-D3 — overdue is the server\'s flag, never the device clock', () {
+    // The two inputs contradict each other, with dates 25 years either side
+    // of any run time: whatever the clock says, the answer must follow the
+    // flag. (Fixtures used to pin `paymentDueAt: null`, which made a
+    // clock-comparing card indistinguishable from a correct one.)
+    testWidgets('due date long past but the flag is false -> still '
+        '"รอชำระเงิน", not overdue', (tester) async {
       await _pump(
         tester,
-        orderSummaryFixture(
-          totalAmount: '12500.5',
-          createdAt: DateTime(2026, 3, 7, 9),
-        ),
+        orderSummaryFixture(paymentDueAt: farPast, isPaymentOverdue: false),
       );
+      expect(find.text(AppStrings.ordersStatusAwaitingPayment), findsOneWidget);
+      expect(find.text(AppStrings.ordersStatusPaymentOverdue), findsNothing);
+      expect(find.text(AppStrings.ordersOverdueNote), findsNothing);
+    });
+
+    testWidgets('due date far in the future but the flag is true -> '
+        '"หมดเวลาชำระ"', (tester) async {
+      await _pump(
+        tester,
+        orderSummaryFixture(paymentDueAt: farFuture, isPaymentOverdue: true),
+      );
+      expect(find.text(AppStrings.ordersStatusPaymentOverdue), findsOneWidget);
+      expect(find.text(AppStrings.ordersStatusAwaitingPayment), findsNothing);
+      expect(find.text(AppStrings.ordersOverdueNote), findsOneWidget);
+    });
+  });
+
+  group('AC-1 content', () {
+    testWidgets('order number, title and the total — formatted from the '
+        'decimal string, not through a double', (tester) async {
+      // 2^53 + 1: a double rounds it to ...992, so the double-based
+      // `formatThbPrice` and the string-based `formatThbDecimal` disagree.
+      const amount = '9007199254740993.10';
+      expect(
+        formatThbPrice(amount),
+        isNot(formatThbDecimal(amount)),
+        reason: 'the amount must tell the two formatters apart',
+      );
+      await _pump(tester, orderSummaryFixture(totalAmount: amount));
       expect(find.text('PN-261216-0001'), findsOneWidget);
       expect(find.text('Blade Runner'), findsOneWidget);
-      expect(find.text('07/03/2026'), findsOneWidget);
+      expect(find.text('฿9,007,199,254,740,993.10'), findsOneWidget);
+      expect(find.text(formatThbPrice(amount)), findsNothing);
+    });
+
+    testWidgets('a small total keeps two decimals', (tester) async {
+      await _pump(tester, orderSummaryFixture(totalAmount: '12500.5'));
       expect(find.text('฿12,500.50'), findsOneWidget);
+    });
+
+    testWidgets('the date is the buyer\'s local calendar day, not the UTC '
+        'day of the instant', (tester) async {
+      // 20:00Z on 6 March is already 7 March in +07 (Thailand).
+      final instant = DateTime.utc(2026, 3, 6, 20);
+      String two(int n) => n.toString().padLeft(2, '0');
+      final local = instant.toLocal();
+      final expected = '${two(local.day)}/${two(local.month)}/${local.year}';
+
+      await _pump(tester, orderSummaryFixture(createdAt: instant));
+
+      expect(find.text(expected), findsOneWidget);
+      if (instant.toLocal().day != instant.day) {
+        // Only on a machine whose zone differs from UTC across this
+        // instant does the assertion above tell local from UTC. In +07:
+        expect(find.text('06/03/2026'), findsNothing);
+      }
+      if (instant.timeZoneOffset == const Duration(hours: 7)) {
+        expect(find.text('07/03/2026'), findsOneWidget);
+      }
     });
 
     testWidgets('thumbnail null -> placeholder, no crash', (tester) async {
@@ -126,7 +184,8 @@ void main() {
       expect(find.text(AppStrings.ordersOverdueNote), findsOneWidget);
       expect(
         AppStrings.ordersOverdueNote,
-        'คำสั่งซื้อนี้ยังไม่ถูกยกเลิกในระบบ '
+        // A7-D7, character for character.
+        'คำสั่งซื้อยังไม่ถูกยกเลิกในระบบ '
         'หากโอนเงินแล้วโปรดติดต่อ LINE @frameshine',
       );
       // Closed-world over every string on the card: nothing says cancelled
@@ -282,6 +341,40 @@ void main() {
         expect(find.textContaining('ได้รับสินค้า'), findsNothing);
         expect(find.textContaining('ยืนยันการรับ'), findsNothing);
       }
+    });
+  });
+
+  group('tap targets (A11y)', () {
+    testWidgets('every copy button on a card with all three meets the '
+        'Android 48dp and iOS 44pt guidelines', (tester) async {
+      final handle = tester.ensureSemantics();
+      // Order-number copy + tracking copy on the card…
+      await _pump(
+        tester,
+        orderSummaryFixture(
+          status: OrderStatus.shipped,
+          carrier: 'Kerry',
+          trackingNo: 'KE123456',
+        ),
+      );
+      expect(find.byType(CopyIconButton), findsNWidgets(2));
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+      handle.dispose();
+    });
+
+    testWidgets('the support notice\'s LINE copy button too', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        routedApp(
+          routes: routesHosting(const Scaffold(body: OrdersSupportNotice())),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(CopyIconButton), findsOneWidget);
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+      handle.dispose();
     });
   });
 
