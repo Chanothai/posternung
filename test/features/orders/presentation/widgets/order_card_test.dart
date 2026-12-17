@@ -147,6 +147,75 @@ void main() {
     });
   });
 
+  group(
+    'narrow surface — no RenderFlex overflow (AC-8 · project-gotchas §5)',
+    () {
+      // Worst-case card: longest order number shape, a two-digit day, tracking
+      // + carrier + ship date. The widths are phone widths (the default
+      // 800x600 test surface hides this whole class of bug).
+      final worst = orderSummaryFixture(
+        orderNo: 'PN-261231-0123',
+        createdAt: DateTime(2026, 12, 28),
+        status: OrderStatus.disputed,
+        carrier: 'Kerry Express',
+        trackingNo: 'KEX1234567890123',
+        shippedAt: DateTime(2026, 12, 28),
+      );
+      final due = orderSummaryFixture(
+        orderNo: 'PN-261231-0123',
+        createdAt: DateTime(2026, 12, 28),
+        paymentDueAt: DateTime(2026, 12, 28, 23, 59),
+      );
+
+      for (final width in [320.0, 375.0, 402.0]) {
+        for (final scale in [1.0, 1.5, 2.0]) {
+          testWidgets('width $width x text scale $scale: no exception, copy '
+              'button and date both still on the card', (tester) async {
+            tester.view.physicalSize = Size(width, 2400);
+            tester.view.devicePixelRatio = 1.0;
+            addTearDown(tester.view.reset);
+
+            await tester.pumpWidget(
+              routedApp(
+                routes: routesHosting(
+                  Scaffold(
+                    body: Builder(
+                      builder: (context) => MediaQuery(
+                        data: MediaQuery.of(
+                          context,
+                        ).copyWith(textScaler: TextScaler.linear(scale)),
+                        child: SingleChildScrollView(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              children: [
+                                OrderCard(order: worst),
+                                OrderCard(order: due),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+
+            expect(tester.takeException(), isNull);
+            // the buyer can still copy the number, and the date is not gone
+            expect(
+              find.byTooltip(AppStrings.ordersCopyOrderNoTooltip),
+              findsNWidgets(2),
+            );
+            expect(find.text('28 ธ.ค. 2569'), findsNWidgets(2));
+          });
+        }
+      }
+    },
+  );
+
   group('A7-D3 — overdue is the server\'s flag, never the device clock', () {
     // The two inputs contradict each other, with dates 25 years either side
     // of any run time: whatever the clock says, the answer must follow the
@@ -599,6 +668,44 @@ void main() {
         expect(find.textContaining('แจ้งปัญหา'), findsNothing);
         expect(find.textContaining('ได้รับสินค้า'), findsNothing);
         expect(find.textContaining('ยืนยันการรับ'), findsNothing);
+      }
+    });
+
+    testWidgets('AC-11 — every display status with a shipped_at shows '
+        '"จัดส่งเมื่อ <date>" exactly once; without one, never', (
+      tester,
+    ) async {
+      for (final order in allStates) {
+        final display = orderDisplayStatusOf(
+          status: order.status,
+          paymentStatus: order.paymentStatus,
+          isPaymentOverdue: order.isPaymentOverdue,
+        );
+        // with shipped_at (the `full` rows carry one; the bare overdue row
+        // is rebuilt with it)
+        final withDate = orderSummaryFixture(
+          status: order.status,
+          paymentStatus: order.paymentStatus,
+          isPaymentOverdue: order.isPaymentOverdue,
+          shippedAt: DateTime(2026, 12, 14, 9),
+        );
+        await _pump(tester, withDate);
+        expect(
+          find.text('จัดส่งเมื่อ 14 ธ.ค. 2569'),
+          findsOneWidget,
+          reason: '$display with shipped_at',
+        );
+        final without = orderSummaryFixture(
+          status: order.status,
+          paymentStatus: order.paymentStatus,
+          isPaymentOverdue: order.isPaymentOverdue,
+        );
+        await _pump(tester, without);
+        expect(
+          find.textContaining('จัดส่งเมื่อ'),
+          findsNothing,
+          reason: '$display without shipped_at',
+        );
       }
     });
 

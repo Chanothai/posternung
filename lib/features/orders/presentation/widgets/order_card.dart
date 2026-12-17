@@ -47,28 +47,31 @@ class OrderCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          // Wrap, not Row: on a narrow phone or a large text scale the date
+          // drops to its own line instead of squeezing the copy button
+          // (which must stay pressable) or overflowing.
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        order.orderNo,
-                        style: AppTextStyles.homePosterTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      order.orderNo,
+                      style: AppTextStyles.homePosterTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    CopyIconButton(
-                      value: order.orderNo,
-                      tooltip: AppStrings.ordersCopyOrderNoTooltip,
-                      confirmation: AppStrings.ordersCopyOrderNoDone,
-                    ),
-                  ],
-                ),
+                  ),
+                  CopyIconButton(
+                    value: order.orderNo,
+                    tooltip: AppStrings.ordersCopyOrderNoTooltip,
+                    confirmation: AppStrings.ordersCopyOrderNoDone,
+                  ),
+                ],
               ),
-              const SizedBox(width: AppSpacing.sm),
               Text(
                 formatThaiDate(order.createdAt),
                 style: AppTextStyles.homePosterSubtitle,

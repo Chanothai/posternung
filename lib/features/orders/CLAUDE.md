@@ -32,14 +32,11 @@ presentation/
   is the only place that decides it. "Payment rejected" is `CANCELLED` **+**
   `payment_status = REJECTED` — a `CANCELLED` with any other payment state is
   the neutral badge and must never say "rejected" (A7 Alternatives #3).
-  Since `ADR-0035` A8-D1 the closed states have their own badges: COMPLETED
-  "คำสั่งซื้อสำเร็จ" · CANCELLED (payment ≠ REJECTED) "ยกเลิกแล้ว" · REFUNDED
-  "คืนเงินแล้ว" (**even when payment is REJECTED**) · DISPUTED "อยู่ระหว่างตรวจสอบปัญหา".
-  `other` = only a status this build doesn't know. CANCELLED/REFUNDED never show
-  `cancellation_reason`. COMPLETED shows carrier + tracking + 7-day notice like
-  SHIPPED; DISPUTED shows tracking + ship date, no notice. Every date goes
-  through `core/utils/date_formatter.dart` (`17 ธ.ค. 2569`); the awaiting-payment
-  card shows "โปรดชำระภายใน <date time>" (display only — never a countdown).
+  The closed states (COMPLETED · CANCELLED · REFUNDED · DISPUTED) have their own
+  display status and badge — wording and per-status notes are in `ADR-0035` A8-D1
+  to D3 and the `AppStrings.ordersStatus*` / `orders*Prefix` constants; `other`
+  is only a status this build doesn't know. Every date goes through
+  `core/utils/date_formatter.dart`.
 - 🔴 **"หมดเวลาชำระ" is the server's word.** `is_payment_overdue` is computed
   with the server clock and nothing was cancelled or released (A7-D3, BL-193).
   The note says "ยังไม่ถูกยกเลิกในระบบ"; never write "ยกเลิกแล้ว"/"ปล่อยของแล้ว",
