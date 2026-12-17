@@ -47,36 +47,41 @@ class OrderCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Wrap, not Row: on a narrow phone or a large text scale the date
-          // drops to its own line instead of squeezing the copy button
-          // (which must stay pressable) or overflowing.
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      order.orderNo,
-                      style: AppTextStyles.homePosterTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+          // Full-width Wrap (a loose one shrinks to its content, so
+          // spaceBetween would have nothing to spread), not Row: on a narrow
+          // phone or large text scale the date drops to its own line instead
+          // of squeezing the copy button (which must stay pressable).
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: AppSpacing.sm,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        order.orderNo,
+                        style: AppTextStyles.homePosterTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-                  CopyIconButton(
-                    value: order.orderNo,
-                    tooltip: AppStrings.ordersCopyOrderNoTooltip,
-                    confirmation: AppStrings.ordersCopyOrderNoDone,
-                  ),
-                ],
-              ),
-              Text(
-                formatThaiDate(order.createdAt),
-                style: AppTextStyles.homePosterSubtitle,
-              ),
-            ],
+                    CopyIconButton(
+                      value: order.orderNo,
+                      tooltip: AppStrings.ordersCopyOrderNoTooltip,
+                      confirmation: AppStrings.ordersCopyOrderNoDone,
+                    ),
+                  ],
+                ),
+                Text(
+                  formatThaiDate(order.createdAt),
+                  style: AppTextStyles.homePosterSubtitle,
+                ),
+              ],
+            ),
           ),
           const Divider(height: 1, color: AppColors.glassCardBorder),
           const SizedBox(height: AppSpacing.md),

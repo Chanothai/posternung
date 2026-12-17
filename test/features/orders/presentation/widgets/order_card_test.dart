@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:posternung/core/catalog/order_status.dart';
+import 'package:posternung/core/design_system/app_spacing.dart';
 import 'package:posternung/core/strings/app_strings.dart';
 import 'package:posternung/core/utils/currency_formatter.dart';
 import 'package:posternung/features/orders/domain/entities/order_display_status.dart';
@@ -215,6 +216,34 @@ void main() {
       }
     },
   );
+
+  group('A8-D6 header — the date is flush with the card\'s right edge', () {
+    // 800 wide at scale 1.0: order number, copy button and date all fit on
+    // one line, so "date on the right" must mean the right *edge*, not just
+    // "somewhere right of the order number". (402 wraps under the test
+    // font's wide glyphs — that width is read on the simulator.)
+    for (final width in [800.0, 600.0]) {
+      testWidgets('width $width: date right edge == card content right edge', (
+        tester,
+      ) async {
+        tester.view.physicalSize = Size(width, 2400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        await _pump(tester, orderSummaryFixture());
+
+        final card = tester.getRect(find.byType(OrderCard));
+        final date = tester.getRect(find.text('16 ธ.ค. 2569'));
+        final copy = tester.getRect(
+          find.byTooltip(AppStrings.ordersCopyOrderNoTooltip),
+        );
+        // card border (1) + AppSpacing.md padding
+        final contentRight = card.right - 1 - AppSpacing.md;
+        expect(date.right, closeTo(contentRight, 1));
+        // …and it is a real gap, not "touching the copy button"
+        expect(date.left - copy.right, greaterThan(AppSpacing.md));
+      });
+    }
+  });
 
   group('A7-D3 — overdue is the server\'s flag, never the device clock', () {
     // The two inputs contradict each other, with dates 25 years either side
