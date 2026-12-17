@@ -98,6 +98,10 @@ closed-world และสิ่งที่ widget test พิสูจน์ไ
 - **Widget tests** override providers with `ProviderScope`, never hit real network/Firebase. See `test/features/auth/presentation/screens/login_screen_test.dart` for the reference pattern (fake ViewModel via `overrideWith`).
 - Mirror `lib/` structure under `test/`: `lib/features/poster/domain/usecases/get_featured_posters.dart` → `test/features/poster/domain/usecases/get_featured_posters_test.dart`.
 - `flutter test` must pass before every commit; CI enforces this (see `.github/workflows/ci.yml`).
+- 🔴 **Riverpod provider lifetime is enforced by `test/core/riverpod_lifetime_test.dart`** (INF-56):
+  a stateful provider (`Notifier`/`AsyncNotifier`/`Future`/`Stream`) that is not `.autoDispose` must be
+  in that file's allowlist with a reason, and an autoDispose notifier must check `ref.mounted` between
+  an `await` and `state = …`. The evidence behind both rules is in `project-gotchas` §5.
 - 🔴 **Widget tests run under the app's real theme.** `test/support/router_harness.dart` installs
   `AppTheme.dark()` (`lib/core/theme/app_theme.dart`); any new harness that pumps a `MaterialApp`
   must do the same. **A change to the central theme is a change to every screen that renders under
@@ -118,6 +122,11 @@ dart format --output=none --set-exit-if-changed .
 flutter analyze --fatal-infos
 flutter test --coverage
 ```
+
+The test step runs with **`TZ: Asia/Bangkok`** (INF-56). On a machine in another zone, run
+`TZ=Asia/Bangkok flutter test --coverage`; `test/core/ci_timezone_test.dart` fails otherwise,
+on purpose. Time-related mutation checks still get a manual `TZ=UTC` re-run (`project-gotchas` §3),
+which fails that one test: read the failing test names, not just the exit code.
 
 Builds always need a flavor (`sit` / `uat` / `production`) — there is no `Runner` scheme
 any more, so `flutter build ios` without `--flavor` fails.

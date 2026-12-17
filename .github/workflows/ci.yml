@@ -56,6 +56,16 @@ jobs:
         run: flutter analyze --fatal-infos
 
       - name: Run tests with coverage
+        # Same clock as the developer machines and the app's users (UTC+7).
+        # Without it ubuntu-latest runs in UTC, and an assertion that only
+        # separates local time from UTC when the offset is non-zero sits under
+        # an `if` that is false here, so a `toUtc()`-for-`toLocal()` mutant
+        # survived CI (SCR-09 app critic round 2, N3 · INF-56).
+        # test/core/ci_timezone_test.dart fails if this stops taking effect.
+        # Time-related mutation checks still need a manual `TZ=UTC` re-run
+        # (project-gotchas §3).
+        env:
+          TZ: Asia/Bangkok
         run: flutter test --coverage
 
       - name: Upload coverage report
