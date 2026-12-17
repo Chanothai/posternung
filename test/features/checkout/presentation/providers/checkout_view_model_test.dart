@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:posternung/core/error/order_exception.dart';
 import 'package:posternung/features/checkout/domain/entities/order.dart';
-import 'package:posternung/features/checkout/domain/entities/order_status.dart';
+import 'package:posternung/core/catalog/order_status.dart';
 import 'package:posternung/features/checkout/domain/entities/reservation.dart';
 import 'package:posternung/features/checkout/domain/entities/shipping_address.dart';
 import 'package:posternung/features/checkout/domain/repositories/checkout_repository.dart';

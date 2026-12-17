@@ -9,7 +9,7 @@ Presentation section reserves for cart/checkout.
 
 ```
 domain/
-  entities/        # Reservation · ShippingAddress · Order · OrderStatus
+  entities/        # Reservation · ShippingAddress · Order (`OrderStatus` lives in `core/catalog/order_status.dart`)
   repositories/     # CheckoutRepository (abstract)
   usecases/         # ReserveListing · CreateOrder
 data/

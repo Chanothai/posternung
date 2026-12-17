@@ -20,7 +20,7 @@ import 'package:posternung/features/auth/presentation/screens/login_screen.dart'
 import 'package:posternung/features/auth/presentation/screens/otp_verification_screen.dart';
 import 'package:posternung/features/auth/presentation/screens/register_screen.dart';
 import 'package:posternung/features/checkout/domain/entities/order.dart';
-import 'package:posternung/features/checkout/domain/entities/order_status.dart';
+import 'package:posternung/core/catalog/order_status.dart';
 import 'package:posternung/features/checkout/domain/entities/reservation.dart';
 import 'package:posternung/features/checkout/presentation/providers/checkout_flow_provider.dart';
 import 'package:posternung/features/checkout/presentation/providers/checkout_view_model.dart';
@@ -31,7 +31,10 @@ import 'package:posternung/features/checkout/presentation/widgets/checkout_order
 import 'package:posternung/features/checkout/presentation/widgets/checkout_reservation_lost_view.dart';
 import 'package:posternung/features/home/presentation/screens/home_screen.dart';
 import 'package:posternung/features/onboarding/presentation/screens/onboarding_page_view_screen.dart';
-import 'package:posternung/features/orders/presentation/screens/orders_placeholder_screen.dart';
+import 'package:posternung/features/orders/domain/entities/paginated_orders.dart';
+import 'package:posternung/features/orders/domain/repositories/orders_repository.dart';
+import 'package:posternung/features/orders/presentation/providers/orders_providers.dart';
+import 'package:posternung/features/orders/presentation/screens/orders_screen.dart';
 import 'package:posternung/features/poster/domain/entities/paginated_posters.dart';
 import 'package:posternung/features/poster/domain/entities/poster_detail.dart';
 import 'package:posternung/features/poster/domain/entities/poster_status.dart';
@@ -44,10 +47,13 @@ import 'package:posternung/features/profile/presentation/screens/profile_screen.
 import '../../support/checkout_flow_harness.dart';
 import '../../support/email_verification_flow_harness.dart';
 import '../../support/manual_stopwatch.dart';
+import '../../support/orders_fixtures.dart';
 import '../../support/otp_flow_harness.dart';
 import '../../support/router_harness.dart';
 
 class _MockPosterRepository extends Mock implements PosterRepository {}
+
+class _MockOrdersRepository extends Mock implements OrdersRepository {}
 
 /// A stand-in for the real view model — `LoginScreen` and the OTP screen
 /// both read `authViewModelProvider`, and the real one talks to Firebase at
@@ -127,9 +133,11 @@ void main() {
   const resendToken = 987654;
 
   late _MockPosterRepository repository;
+  late _MockOrdersRepository ordersRepository;
 
   setUp(() {
     repository = _MockPosterRepository();
+    ordersRepository = _MockOrdersRepository();
     when(
       () => repository.listPosters(
         limit: any(named: 'limit'),
@@ -179,6 +187,7 @@ void main() {
         overrides: [
           authViewModelProvider.overrideWith(_NoopAuthViewModel.new),
           posterRepositoryProvider.overrideWithValue(repository),
+          ordersRepositoryProvider.overrideWithValue(ordersRepository),
           otpFlowProvider.overrideWith(() => SeededOtpFlow(otpFlow)),
           emailVerificationFlowProvider.overrideWith(
             () => SeededEmailVerificationFlow(emailVerificationFlow),
@@ -363,9 +372,23 @@ void main() {
     });
 
     testWidgets(
-      '${AppRoutes.ordersPath} is the gate — signed in it is the orders '
-      'placeholder (SCR-07 B7)',
+      '${AppRoutes.ordersPath} is the gate — signed in it is the real orders '
+      'list (SCR-09), not the old placeholder: an order from GET /orders '
+      'is on screen',
       (tester) async {
+        when(
+          () => ordersRepository.listMyOrders(
+            limit: any(named: 'limit'),
+            offset: any(named: 'offset'),
+          ),
+        ).thenAnswer(
+          (_) async => PaginatedOrders(
+            items: [orderSummaryFixture(orderNo: 'PN-261216-0001')],
+            total: 1,
+            limit: 100,
+            offset: 0,
+          ),
+        );
         await pumpAt(
           tester,
           AppRoutes.ordersPath,
@@ -373,8 +396,39 @@ void main() {
             AuthUser(uid: 'u1', email: 'a@b.co'),
           ),
         );
-        expect(find.byType(OrdersPlaceholderScreen), findsOneWidget);
+        expect(find.byType(OrdersScreen), findsOneWidget);
+        expect(find.text('PN-261216-0001'), findsOneWidget);
         expect(find.byType(LoginScreen), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '${AppRoutes.ordersPath} — system back lands on /home, it does not '
+      'leave the app (A4-D2 #6) — with the real screen, not a placeholder',
+      (tester) async {
+        when(
+          () => ordersRepository.listMyOrders(
+            limit: any(named: 'limit'),
+            offset: any(named: 'offset'),
+          ),
+        ).thenAnswer(
+          (_) async =>
+              const PaginatedOrders(items: [], total: 0, limit: 100, offset: 0),
+        );
+        final router = await pumpAt(
+          tester,
+          AppRoutes.ordersPath,
+          session: const AsyncData<AuthUser?>(
+            AuthUser(uid: 'u1', email: 'a@b.co'),
+          ),
+        );
+        expect(find.byType(OrdersScreen), findsOneWidget);
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+
+        expect(router.state.uri.toString(), AppRoutes.homePath);
+        expect(find.byType(HomeScreen), findsOneWidget);
       },
     );
 
@@ -388,7 +442,13 @@ void main() {
           session: const AsyncData<AuthUser?>(null),
         );
         expect(find.byType(LoginScreen), findsOneWidget);
-        expect(find.byType(OrdersPlaceholderScreen), findsNothing);
+        expect(find.byType(OrdersScreen), findsNothing);
+        verifyNever(
+          () => ordersRepository.listMyOrders(
+            limit: any(named: 'limit'),
+            offset: any(named: 'offset'),
+          ),
+        );
       },
     );
 

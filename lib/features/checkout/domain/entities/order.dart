@@ -1,4 +1,4 @@
-import 'order_status.dart';
+import '../../../../core/catalog/order_status.dart';
 
 /// A created order (`POST /orders` → `OrderResponse`, SCR-07). Plain, no
 /// Flutter/serialization imports — see `data/models/order_model.dart` for

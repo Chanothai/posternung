@@ -35,7 +35,7 @@ are gone.** `ADR-0037` Amendment 1 cut the bar to 3 tabs (Home / คำสั่
 ของฉัน / โปรไฟล์ — search/wishlist/cart have no schema or endpoint behind
 them, and `ADR-0030` deleted cart from the contract outright), and it is now
 `core/widgets/app_bottom_nav_bar.dart`'s `AppBottomNavBar`: three screens
-across three features (`HomeScreen` here, `OrdersPlaceholderScreen`,
+across three features (`HomeScreen` here, `OrdersScreen`,
 `ProfileScreen`) render it as their `Scaffold.bottomNavigationBar`, so it
 can't stay owned by any one of them. It routes with `context.go` against
 `AppRoutes.homePath`/`ordersPath`/`profilePath`, reading the active tab from

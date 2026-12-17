@@ -506,11 +506,12 @@ void main() {
         .toList();
     expect(
       callers,
-      hasLength(3),
+      hasLength(4),
       reason:
-          'ADR-0017 D9 — ต้องมี mapper ต่อฟีเจอร์ 3 ตัว (auth · catalog · '
+          'ADR-0017 D9 — ต้องมี mapper ต่อฟีเจอร์ 4 ตัว (auth · catalog · '
           'checkout — SCR-07 เพิ่มผู้เรียกตัวที่ 3 พร้อมทั้งตาราง orders และ '
-          'reserve ในไฟล์เดียวกัน) ที่เรียกอัลกอริทึมกลาง · เจอ: $callers',
+          'reserve ในไฟล์เดียวกัน · orders — SCR-09 เพิ่มตัวที่ 4 สำหรับ '
+          'GET /orders) ที่เรียกอัลกอริทึมกลาง · เจอ: $callers',
     );
   });
 

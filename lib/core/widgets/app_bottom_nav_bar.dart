@@ -18,7 +18,7 @@ import '../theme/app_text_styles.dart';
 /// Lives in `core/widgets/` rather than `features/home/`, where it used to
 /// be as `HomeBottomNavBar`: it is now the bottom bar for three separate
 /// screens across three different features (`HomeScreen`,
-/// `OrdersPlaceholderScreen`, `ProfileScreen`), so it can't stay owned by
+/// `OrdersScreen`, `ProfileScreen`), so it can't stay owned by
 /// any one of them without the other two reaching into `features/home/`
 /// for it — exactly what `core/CLAUDE.md`'s "core imports nothing from
 /// features/" rule exists to prevent. Routes only through [AppRoutes] /

@@ -13,14 +13,14 @@ import '../../../../core/widgets/gradient_background.dart';
 /// data is collected, and PDPA doesn't require a session to read it.
 ///
 /// 🔴 **Draft, not final** — `AppStrings.privacyDraftBadge` ("ฉบับร่าง —
-/// รอเจ้าของ") is part of this page's rendered output on purpose (A5-D2), not
+/// อยู่ระหว่างตรวจสอบ") is part of this page's rendered output on purpose (A5-D2), not
 /// a source comment. The body text is `ADR-0020` D11 with exactly two
 /// bullet lines removed (TikTok/Omise, both false since `ADR-0029`) — see
 /// `AppStrings`' Privacy block for the line-by-line provenance. Do not
 /// paraphrase any of it without the owner (root `CLAUDE.md` "เมื่อไหร่หยุด").
 ///
 /// No `data/`/`domain/` folder: this screen renders static strings only,
-/// same reasoning as `OrdersPlaceholderScreen`/`ProfileScreen` (root
+/// same reasoning as `OrdersScreen`/`ProfileScreen` (root
 /// `CLAUDE.md` "a feature only has the layers it needs").
 class PrivacyScreen extends StatelessWidget {
   const PrivacyScreen({super.key});
