@@ -11,7 +11,7 @@ import '../strings/app_strings.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
 
-/// The app's fixed 3-tab bottom navigation — Home / คำสั่งซื้อของฉัน /
+/// The app's fixed 3-tab bottom navigation — Home / คำสั่งซื้อ /
 /// โปรไฟล์ (`ADR-0037` Amendment 1 · Amendment 4 A4-D2 #6 — a temporary nav
 /// until the deferred tabs get a schema and an endpoint behind them).
 ///
@@ -141,6 +141,9 @@ class _NavTab extends StatelessWidget {
             const SizedBox(height: AppSpacing.xs),
             Text(
               label,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
               style: AppTextStyles.homeNavTabLabel.copyWith(color: color),
             ),
           ],

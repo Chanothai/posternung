@@ -52,19 +52,32 @@ void main() {
     });
   });
 
-  group('the neutral bucket', () {
-    test('COMPLETED / DISPUTED / REFUNDED -> other', () {
-      expect(_d(OrderStatus.completed), OrderDisplayStatus.other);
-      expect(_d(OrderStatus.disputed), OrderDisplayStatus.other);
-      expect(_d(OrderStatus.refunded), OrderDisplayStatus.other);
+  group('A8-D1 — the closed states have their own display status', () {
+    test('COMPLETED / DISPUTED / REFUNDED map to their own value', () {
+      expect(_d(OrderStatus.completed), OrderDisplayStatus.completed);
+      expect(_d(OrderStatus.disputed), OrderDisplayStatus.disputed);
+      expect(_d(OrderStatus.refunded), OrderDisplayStatus.refunded);
     });
 
-    test('unknown status (null) -> other', () {
+    test('unknown status (null) -> other, and it is the only way to get '
+        'other', () {
       expect(_d(null), OrderDisplayStatus.other);
+      for (final status in OrderStatus.values) {
+        for (final payment in <OrderPaymentStatus?>[
+          null,
+          ...OrderPaymentStatus.values,
+        ]) {
+          expect(
+            _d(status, payment: payment),
+            isNot(OrderDisplayStatus.other),
+            reason: '$status + $payment',
+          );
+        }
+      }
     });
 
-    test('🔴 CANCELLED with any payment state other than REJECTED is NOT '
-        '"rejected" — every one of them, including no payment at all', () {
+    test('🔴 CANCELLED with any payment state other than REJECTED is '
+        '"cancelled", never "rejected" — including no payment at all', () {
       for (final payment in <OrderPaymentStatus?>[
         null,
         OrderPaymentStatus.awaiting,
@@ -73,9 +86,75 @@ void main() {
       ]) {
         expect(
           _d(OrderStatus.cancelled, payment: payment),
-          OrderDisplayStatus.other,
+          OrderDisplayStatus.cancelled,
           reason: 'payment=$payment',
         );
+      }
+    });
+
+    test('🔴 REFUNDED is "refunded" whatever the payment says — REJECTED '
+        'included (the money went back; it was not refused)', () {
+      for (final payment in <OrderPaymentStatus?>[
+        null,
+        ...OrderPaymentStatus.values,
+      ]) {
+        expect(
+          _d(OrderStatus.refunded, payment: payment),
+          OrderDisplayStatus.refunded,
+          reason: 'payment=$payment',
+        );
+      }
+    });
+
+    test('COMPLETED / DISPUTED / SHIPPED ignore the payment status', () {
+      for (final payment in <OrderPaymentStatus?>[
+        null,
+        ...OrderPaymentStatus.values,
+      ]) {
+        expect(
+          _d(OrderStatus.completed, payment: payment),
+          OrderDisplayStatus.completed,
+        );
+        expect(
+          _d(OrderStatus.disputed, payment: payment),
+          OrderDisplayStatus.disputed,
+        );
+        expect(
+          _d(OrderStatus.shipped, payment: payment),
+          OrderDisplayStatus.shipped,
+        );
+      }
+    });
+
+    test('full table: status x payment -> display (one source of truth)', () {
+      // Everything except CANCELLED/AWAITING_PAYMENT is independent of the
+      // payment column; spell the whole expectation out so a new OrderStatus
+      // value fails here instead of falling through silently.
+      const byStatus = <OrderStatus, OrderDisplayStatus>{
+        OrderStatus.awaitingPayment: OrderDisplayStatus.awaitingPayment,
+        OrderStatus.paymentReview: OrderDisplayStatus.paymentReview,
+        OrderStatus.awaitingShipment: OrderDisplayStatus.awaitingShipment,
+        OrderStatus.shipped: OrderDisplayStatus.shipped,
+        OrderStatus.completed: OrderDisplayStatus.completed,
+        OrderStatus.disputed: OrderDisplayStatus.disputed,
+        OrderStatus.refunded: OrderDisplayStatus.refunded,
+      };
+      expect(
+        byStatus.length + 1,
+        OrderStatus.values.length,
+        reason: 'every status but CANCELLED is in the table',
+      );
+      for (final entry in byStatus.entries) {
+        for (final payment in <OrderPaymentStatus?>[
+          null,
+          ...OrderPaymentStatus.values,
+        ]) {
+          expect(
+            _d(entry.key, payment: payment),
+            entry.value,
+            reason: '${entry.key} + $payment',
+          );
+        }
       }
     });
   });
