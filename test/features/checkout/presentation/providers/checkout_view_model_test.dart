@@ -126,6 +126,87 @@ void main() {
     expect(container.read(checkoutViewModelProvider), isA<CheckoutReady>());
   });
 
+  // SCR-07 gap 1 (INF-56) — ADR-0037 A6-D1: a result that lands after the
+  // provider was disposed (buyer left `/checkout` mid-POST) is dropped; the
+  // server is where the order is found again.
+  group('A6-D1 — disposed while POST /orders is in flight', () {
+    /// Starts `submit()` with `createOrder` parked on [completer], drops the
+    /// only listener, and asserts the PRECONDITION that the element really was
+    /// disposed (a fresh read is a fresh `build()`, not the `CheckoutSubmitting`
+    /// left behind). This is the only state assertion in the group that can go
+    /// red; state read after the late response is a NEW element whose `build()`
+    /// always returns `CheckoutReady`, so it proves nothing about the drop.
+    /// What proves the guard: the pending future completes without
+    /// `UnmountedRefException` (awaited by each test) — mutation-checked.
+    Future<({Future<void> pending})> submitThenDispose(
+      Completer<Order> completer,
+    ) async {
+      when(
+        () => repository.createOrder(
+          reservationId: any(named: 'reservationId'),
+          shippingAddress: any(named: 'shippingAddress'),
+        ),
+      ).thenAnswer((_) => completer.future);
+      final sub = container.listen(checkoutViewModelProvider, (_, _) {});
+      final future = container
+          .read(checkoutViewModelProvider.notifier)
+          .submit(_address);
+      expect(
+        container.read(checkoutViewModelProvider),
+        isA<CheckoutSubmitting>(),
+      );
+
+      sub.close();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      final probe = container.listen(checkoutViewModelProvider, (_, _) {});
+      addTearDown(probe.close);
+      expect(
+        container.read(checkoutViewModelProvider),
+        isA<CheckoutReady>(),
+        reason: 'precondition: the in-flight element was disposed here',
+      );
+      return (pending: future);
+    }
+
+    void expectOnePostOnly() {
+      verify(
+        () => repository.createOrder(
+          reservationId: 'r1',
+          shippingAddress: any(named: 'shippingAddress'),
+        ),
+      ).called(1);
+    }
+
+    test(
+      'R-2 — 201 arriving after dispose: submit() completes without throwing, one POST',
+      () async {
+        final completer = Completer<Order>();
+        final inFlight = await submitThenDispose(completer);
+
+        completer.complete(_order());
+        await inFlight.pending;
+
+        expectOnePostOnly();
+      },
+    );
+
+    for (final code in ['VALIDATION_ERROR', 'RESERVATION_NOT_ACTIVE']) {
+      test(
+        'R-3 — $code arriving after dispose: submit() completes without throwing, one POST',
+        () async {
+          final completer = Completer<Order>();
+          final inFlight = await submitThenDispose(completer);
+
+          completer.completeError(OrderException(code: code));
+          await inFlight.pending;
+
+          expectOnePostOnly();
+        },
+      );
+    }
+  });
+
   group('submit()', () {
     test('201 → CheckoutOrderCreated', () async {
       keepViewModelAlive();
