@@ -29,6 +29,7 @@ OrderSummary orderSummaryFixture({
   String? cancellationReason,
   String? carrier,
   String? trackingNo,
+  DateTime? shippedAt,
 }) => OrderSummary(
   id: id,
   orderNo: orderNo,
@@ -44,7 +45,7 @@ OrderSummary orderSummaryFixture({
   cancellationReason: cancellationReason,
   carrier: carrier,
   trackingNo: trackingNo,
-  shippedAt: null,
+  shippedAt: shippedAt,
 );
 
 /// A full `OrderListItem` as the backend sends it. Keys are exactly the

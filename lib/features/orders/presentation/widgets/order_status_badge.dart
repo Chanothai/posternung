@@ -24,34 +24,75 @@ class OrderStatusBadge extends StatelessWidget {
     OrderDisplayStatus.paymentRejected =>
       AppStrings.ordersStatusPaymentRejected,
     OrderDisplayStatus.shipped => AppStrings.ordersStatusShipped,
+    OrderDisplayStatus.completed => AppStrings.ordersStatusCompleted,
+    OrderDisplayStatus.cancelled => AppStrings.ordersStatusCancelled,
+    OrderDisplayStatus.refunded => AppStrings.ordersStatusRefunded,
+    OrderDisplayStatus.disputed => AppStrings.ordersStatusDisputed,
     OrderDisplayStatus.other => AppStrings.ordersStatusOther,
   };
 
-  Color get _tint => switch (status) {
+  /// A8-D6: accent = in progress / done · red = overdue / rejected (the two
+  /// the buyer must act on) · grey = cancelled / refunded / disputed /
+  /// unknown. Existing tokens only.
+  static Color tintOf(OrderDisplayStatus status) => switch (status) {
+    OrderDisplayStatus.awaitingPayment ||
+    OrderDisplayStatus.paymentReview ||
+    OrderDisplayStatus.awaitingShipment ||
+    OrderDisplayStatus.shipped ||
+    OrderDisplayStatus.completed => AppColors.accent,
     OrderDisplayStatus.paymentOverdue ||
     OrderDisplayStatus.paymentRejected => AppColors.accentRed,
+    OrderDisplayStatus.cancelled ||
+    OrderDisplayStatus.refunded ||
+    OrderDisplayStatus.disputed ||
     OrderDisplayStatus.other => AppColors.placeholderGray,
-    _ => AppColors.accent,
+  };
+
+  /// Leading icon, A8-D6 — decoration: the label always says it in words.
+  static IconData iconOf(OrderDisplayStatus status) => switch (status) {
+    OrderDisplayStatus.awaitingPayment => Icons.schedule,
+    OrderDisplayStatus.paymentOverdue => Icons.error_outline,
+    OrderDisplayStatus.paymentReview => Icons.hourglass_top,
+    OrderDisplayStatus.awaitingShipment => Icons.inventory_2_outlined,
+    OrderDisplayStatus.paymentRejected => Icons.cancel_outlined,
+    OrderDisplayStatus.shipped => Icons.local_shipping_outlined,
+    OrderDisplayStatus.completed => Icons.check_circle_outline,
+    OrderDisplayStatus.cancelled => Icons.block,
+    OrderDisplayStatus.refunded => Icons.undo,
+    OrderDisplayStatus.disputed => Icons.report_problem_outlined,
+    OrderDisplayStatus.other => Icons.help_outline,
   };
 
   @override
   Widget build(BuildContext context) {
+    final tint = tintOf(status);
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.md,
         vertical: AppSpacing.xs,
       ),
       decoration: BoxDecoration(
-        color: _tint.withValues(alpha: 0.18),
-        border: Border.all(color: _tint),
+        color: tint.withValues(alpha: 0.18),
+        border: Border.all(color: tint),
         borderRadius: BorderRadius.circular(AppRadius.full),
       ),
-      child: Text(
-        labelOf(status),
-        style: AppTextStyles.homeBadgeLabel.copyWith(
-          fontSize: 12,
-          color: AppColors.textPrimary,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ExcludeSemantics(
+            child: Icon(iconOf(status), size: 14, color: AppColors.textPrimary),
+          ),
+          const SizedBox(width: AppSpacing.xs),
+          Flexible(
+            child: Text(
+              labelOf(status),
+              style: AppTextStyles.homeBadgeLabel.copyWith(
+                fontSize: 12,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

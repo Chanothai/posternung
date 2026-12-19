@@ -171,7 +171,7 @@ abstract final class AppStrings {
   // rename would be pure churn — see `core/CLAUDE.md`'s note on genuinely
   // shared wording keeping one constant across features.
   static const String homeNavHome = 'หน้าหลัก';
-  static const String homeNavOrders = 'คำสั่งซื้อของฉัน';
+  static const String homeNavOrders = 'คำสั่งซื้อ';
   static const String homeNavProfile = 'โปรไฟล์';
   static const String homeBrandTitle = 'หน้าหลัก';
   static const String homeSearchPlaceholder =
@@ -374,9 +374,14 @@ abstract final class AppStrings {
   static const String ordersStatusPaymentRejected = 'การชำระเงินถูกปฏิเสธ';
   static const String ordersStatusShipped = 'จัดส่งแล้ว';
 
-  /// Neutral badge for COMPLETED, a CANCELLED that is not a rejected
-  /// payment, DISPUTED, REFUNDED and any status this build doesn't know.
-  /// Says nothing about *why* — see `orderDisplayStatusOf`.
+  // A8-D1 — the four closed states.
+  static const String ordersStatusCompleted = 'คำสั่งซื้อสำเร็จ';
+  static const String ordersStatusCancelled = 'ยกเลิกแล้ว';
+  static const String ordersStatusRefunded = 'คืนเงินแล้ว';
+  static const String ordersStatusDisputed = 'อยู่ระหว่างตรวจสอบปัญหา';
+
+  /// Neutral badge for a status this build doesn't know. Says nothing about
+  /// *why* — see `orderDisplayStatusOf`.
   static const String ordersStatusOther = 'สถานะอื่น ๆ';
 
   /// 🔴 Must never say the order was cancelled or the poster released —
@@ -388,6 +393,12 @@ abstract final class AppStrings {
   static const String ordersRejectedReasonPrefix = 'เหตุผล: ';
   static const String ordersCarrierPrefix = 'ขนส่ง: ';
   static const String ordersTrackingPrefix = 'เลขพัสดุ: ';
+
+  /// A8-D2 — followed by a date (no time).
+  static const String ordersShippedAtPrefix = 'จัดส่งเมื่อ ';
+
+  /// A8-D3 — followed by a date and a 24h time. A display value only.
+  static const String ordersPayByPrefix = 'โปรดชำระภายใน ';
   static const String ordersShippedProblemNote =
       'พบปัญหาเกี่ยวกับสินค้า ติดต่อ LINE $supportLineId '
       'ภายใน 7 วันหลังจัดส่ง';

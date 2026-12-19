@@ -66,6 +66,27 @@ void main() {
     },
   );
 
+  testWidgets('A8-D5: the orders tab says "คำสั่งซื้อ" (the page title stays '
+      '"คำสั่งซื้อของฉัน") and every tab label is one line, no wrap', (
+    tester,
+  ) async {
+    await tester.pumpWidget(wrap());
+    await tester.pumpAndSettle();
+
+    expect(AppStrings.homeNavOrders, 'คำสั่งซื้อ');
+    expect(AppStrings.ordersTitle, 'คำสั่งซื้อของฉัน');
+    for (final label in [
+      AppStrings.homeNavHome,
+      AppStrings.homeNavOrders,
+      AppStrings.homeNavProfile,
+    ]) {
+      final text = tester.widget<Text>(find.text(label));
+      expect(text.maxLines, 1, reason: label);
+      expect(text.softWrap, isFalse, reason: label);
+      expect(text.overflow, TextOverflow.ellipsis, reason: label);
+    }
+  });
+
   testWidgets('tapping the orders tab navigates to AppRoutes.ordersPath', (
     tester,
   ) async {

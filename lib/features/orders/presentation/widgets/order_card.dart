@@ -8,6 +8,7 @@ import '../../../../core/strings/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/currency_formatter.dart';
+import '../../../../core/utils/date_formatter.dart';
 import '../../domain/entities/order_display_status.dart';
 import '../../domain/entities/order_summary.dart';
 import 'copy_icon_button.dart';
@@ -16,9 +17,10 @@ import 'order_status_badge.dart';
 /// Key for tests: the stand-in shown when there is no usable image.
 const Key orderThumbnailPlaceholderKey = Key('order-thumbnail-placeholder');
 
-/// One order in the list (SCR-09 AC-1): thumbnail · order number (+ copy) ·
-/// date · status badge · total — plus the one note each status owes the
-/// buyer (`ADR-0035` A7-D7).
+/// One order in the list (SCR-09 AC-1, laid out per Figma `7:1782` — A8-D6):
+/// a header row (order number + copy · order date), a divider, then
+/// thumbnail · title · total · status badge — plus the notes each status owes
+/// the buyer (`ADR-0035` A7-D7, A8-D2/D3).
 ///
 /// 🔴 Closed set of things to press: the copy buttons. No "report a
 /// problem", no "received" — those are `ADR-0035` OD-2 / out of this round.
@@ -26,14 +28,6 @@ class OrderCard extends StatelessWidget {
   const OrderCard({super.key, required this.order});
 
   final OrderSummary order;
-
-  /// Local calendar date, `dd/MM/yyyy`. Display only — the date plays no
-  /// part in deciding any status.
-  static String formatDate(DateTime value) {
-    final local = value.toLocal();
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(local.day)}/${two(local.month)}/${local.year}';
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -50,18 +44,24 @@ class OrderCard extends StatelessWidget {
         border: Border.all(color: AppColors.glassCardBorder),
         borderRadius: BorderRadius.circular(AppRadius.lg),
       ),
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _Thumbnail(url: order.itemThumbnailUrl),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          // Full-width Wrap (a loose one shrinks to its content, so
+          // spaceBetween would have nothing to spread), not Row: on a narrow
+          // phone or large text scale the date drops to its own line instead
+          // of squeezing the copy button (which must stay pressable).
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: AppSpacing.sm,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
+                    Flexible(
                       child: Text(
                         order.orderNo,
                         style: AppTextStyles.homePosterTitle,
@@ -77,28 +77,44 @@ class OrderCard extends StatelessWidget {
                   ],
                 ),
                 Text(
-                  order.itemTitle,
-                  style: AppTextStyles.homePosterSubtitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  formatDate(order.createdAt),
+                  formatThaiDate(order.createdAt),
                   style: AppTextStyles.homePosterSubtitle,
                 ),
-                const SizedBox(height: AppSpacing.sm),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OrderStatusBadge(status: display),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  formatThbDecimal(order.totalAmount),
-                  style: AppTextStyles.homePosterPrice,
-                ),
-                ..._notes(display),
               ],
             ),
+          ),
+          const Divider(height: 1, color: AppColors.glassCardBorder),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _Thumbnail(url: order.itemThumbnailUrl),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      order.itemTitle,
+                      style: AppTextStyles.homePosterSubtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      formatThbDecimal(order.totalAmount),
+                      style: AppTextStyles.homePosterPrice,
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OrderStatusBadge(status: display),
+                    ),
+                    ..._notes(display),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -106,45 +122,77 @@ class OrderCard extends StatelessWidget {
   }
 
   List<Widget> _notes(OrderDisplayStatus display) {
+    final shippedAt = order.shippedAt;
+    // A8-D2: any status that carries `shipped_at` says when it left.
+    final shippedLine = shippedAt == null
+        ? null
+        : _Note(
+            '${AppStrings.ordersShippedAtPrefix}${formatThaiDate(shippedAt)}',
+          );
+
     switch (display) {
+      case OrderDisplayStatus.awaitingPayment:
+        // A8-D3: a display value — never compared with the device clock.
+        final due = order.paymentDueAt;
+        return [
+          if (due != null)
+            _Note('${AppStrings.ordersPayByPrefix}${formatThaiDateTime(due)}'),
+          ?shippedLine,
+        ];
       case OrderDisplayStatus.paymentOverdue:
         // 🔴 A7-D3: nothing was cancelled or released — say only that.
-        return const [_Note(AppStrings.ordersOverdueNote)];
+        return [const _Note(AppStrings.ordersOverdueNote), ?shippedLine];
       case OrderDisplayStatus.paymentRejected:
         final reason = order.cancellationReason?.trim();
-        if (reason == null || reason.isEmpty) return const [];
-        // Verbatim: the admin's text is what the buyer reads (A7-D2).
-        return [_Note('${AppStrings.ordersRejectedReasonPrefix}$reason')];
-      case OrderDisplayStatus.shipped:
-        final carrier = order.carrier;
-        final tracking = order.trackingNo;
         return [
-          if (carrier != null && carrier.isNotEmpty)
-            _Note('${AppStrings.ordersCarrierPrefix}$carrier'),
-          if (tracking != null && tracking.isNotEmpty)
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '${AppStrings.ordersTrackingPrefix}$tracking',
-                    style: AppTextStyles.statusBody,
-                  ),
-                ),
-                CopyIconButton(
-                  value: tracking,
-                  tooltip: AppStrings.ordersCopyTrackingTooltip,
-                  confirmation: AppStrings.ordersCopyTrackingDone,
-                ),
-              ],
-            ),
+          // Verbatim: the admin's text is what the buyer reads (A7-D2).
+          if (reason != null && reason.isNotEmpty)
+            _Note('${AppStrings.ordersRejectedReasonPrefix}$reason'),
+          ?shippedLine,
+        ];
+      case OrderDisplayStatus.shipped:
+      case OrderDisplayStatus.completed:
+        return [
+          ..._trackingRows(),
+          ?shippedLine,
           const _Note(AppStrings.ordersShippedProblemNote),
         ];
-      case OrderDisplayStatus.awaitingPayment:
+      case OrderDisplayStatus.disputed:
+        // A8-D2: tracking + ship date, no 7-day notice.
+        return [..._trackingRows(), ?shippedLine];
       case OrderDisplayStatus.paymentReview:
       case OrderDisplayStatus.awaitingShipment:
+      case OrderDisplayStatus.cancelled:
+      case OrderDisplayStatus.refunded:
       case OrderDisplayStatus.other:
-        return const [];
+        // CANCELLED/REFUNDED never show `cancellation_reason` (A8-D1).
+        return [?shippedLine];
     }
+  }
+
+  List<Widget> _trackingRows() {
+    final carrier = order.carrier;
+    final tracking = order.trackingNo;
+    return [
+      if (carrier != null && carrier.isNotEmpty)
+        _Note('${AppStrings.ordersCarrierPrefix}$carrier'),
+      if (tracking != null && tracking.isNotEmpty)
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${AppStrings.ordersTrackingPrefix}$tracking',
+                style: AppTextStyles.statusBody,
+              ),
+            ),
+            CopyIconButton(
+              value: tracking,
+              tooltip: AppStrings.ordersCopyTrackingTooltip,
+              confirmation: AppStrings.ordersCopyTrackingDone,
+            ),
+          ],
+        ),
+    ];
   }
 }
 

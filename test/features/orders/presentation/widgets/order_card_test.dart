@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:posternung/core/catalog/order_status.dart';
+import 'package:posternung/core/design_system/app_spacing.dart';
 import 'package:posternung/core/strings/app_strings.dart';
 import 'package:posternung/core/utils/currency_formatter.dart';
+import 'package:posternung/features/orders/domain/entities/order_display_status.dart';
 import 'package:posternung/features/orders/domain/entities/order_payment_status.dart';
 import 'package:posternung/features/orders/domain/entities/order_summary.dart';
 import 'package:posternung/features/orders/presentation/widgets/copy_icon_button.dart';
 import 'package:posternung/features/orders/presentation/widgets/order_card.dart';
+import 'package:posternung/features/orders/presentation/widgets/order_status_badge.dart';
 import 'package:posternung/features/orders/presentation/widgets/orders_support_notice.dart';
 
 import '../../../../support/clipboard_probe.dart';
@@ -32,11 +35,12 @@ Set<String> _tooltips(WidgetTester tester) => tester
     .toSet();
 
 void main() {
-  group('the six badges + the neutral one (A7-D7 wording)', () {
+  group('the eleven badges (A7-D7 + A8-D1 wording)', () {
     // 🔴 Literals copied character for character from ADR-0035 Amendment 7
-    // A7-D7 — NOT `AppStrings.*`: comparing the constant with itself would
-    // stay green when the wording drifts. D1 removed the slip from the app,
-    // so the words say "การชำระเงิน", never "สลิป".
+    // A7-D7 and Amendment 8 A8-D1 — NOT `AppStrings.*`: comparing the
+    // constant with itself would stay green when the wording drifts. D1
+    // removed the slip from the app, so the words say "การชำระเงิน", never
+    // "สลิป".
     final cases = <String, (OrderSummary, String)>{
       'awaiting payment': (orderSummaryFixture(), 'รอชำระเงิน'),
       'payment overdue': (
@@ -67,6 +71,33 @@ void main() {
         ),
         'จัดส่งแล้ว',
       ),
+      'completed': (
+        orderSummaryFixture(status: OrderStatus.completed),
+        'คำสั่งซื้อสำเร็จ',
+      ),
+      'cancelled (not a rejected payment)': (
+        orderSummaryFixture(
+          status: OrderStatus.cancelled,
+          paymentStatus: OrderPaymentStatus.verified,
+        ),
+        'ยกเลิกแล้ว',
+      ),
+      'refunded': (
+        orderSummaryFixture(status: OrderStatus.refunded),
+        'คืนเงินแล้ว',
+      ),
+      'refunded whose payment reads REJECTED': (
+        orderSummaryFixture(
+          status: OrderStatus.refunded,
+          paymentStatus: OrderPaymentStatus.rejected,
+        ),
+        'คืนเงินแล้ว',
+      ),
+      'disputed': (
+        orderSummaryFixture(status: OrderStatus.disputed),
+        'อยู่ระหว่างตรวจสอบปัญหา',
+      ),
+      'unknown status': (orderSummaryFixture(status: null), 'สถานะอื่น ๆ'),
     };
 
     cases.forEach((name, c) {
@@ -96,15 +127,122 @@ void main() {
       );
       expect(AppStrings.ordersStatusPaymentRejected, 'การชำระเงินถูกปฏิเสธ');
       expect(AppStrings.ordersStatusShipped, 'จัดส่งแล้ว');
+      expect(AppStrings.ordersStatusCompleted, 'คำสั่งซื้อสำเร็จ');
+      expect(AppStrings.ordersStatusCancelled, 'ยกเลิกแล้ว');
+      expect(AppStrings.ordersStatusRefunded, 'คืนเงินแล้ว');
+      expect(AppStrings.ordersStatusDisputed, 'อยู่ระหว่างตรวจสอบปัญหา');
+      expect(AppStrings.ordersStatusOther, 'สถานะอื่น ๆ');
     });
 
-    test('the seven labels are distinct strings', () {
-      final labels = {
-        ...cases.values.map((v) => v.$2),
-        AppStrings.ordersStatusOther,
-      };
-      expect(labels.length, 7);
+    test('the eleven labels are distinct strings, one per display status', () {
+      final labels = OrderDisplayStatus.values
+          .map(OrderStatusBadge.labelOf)
+          .toSet();
+      expect(OrderDisplayStatus.values.length, 11);
+      expect(labels.length, 11);
     });
+
+    test('the disputed label never says "report a problem" (it is not a '
+        'button, and OD-2 keeps that path out)', () {
+      expect(AppStrings.ordersStatusDisputed, isNot(contains('แจ้งปัญหา')));
+    });
+  });
+
+  group(
+    'narrow surface — no RenderFlex overflow (AC-8 · project-gotchas §5)',
+    () {
+      // Worst-case card: longest order number shape, a two-digit day, tracking
+      // + carrier + ship date. The widths are phone widths (the default
+      // 800x600 test surface hides this whole class of bug).
+      final worst = orderSummaryFixture(
+        orderNo: 'PN-261231-0123',
+        createdAt: DateTime(2026, 12, 28),
+        status: OrderStatus.disputed,
+        carrier: 'Kerry Express',
+        trackingNo: 'KEX1234567890123',
+        shippedAt: DateTime(2026, 12, 28),
+      );
+      final due = orderSummaryFixture(
+        orderNo: 'PN-261231-0123',
+        createdAt: DateTime(2026, 12, 28),
+        paymentDueAt: DateTime(2026, 12, 28, 23, 59),
+      );
+
+      for (final width in [320.0, 375.0, 402.0]) {
+        for (final scale in [1.0, 1.5, 2.0]) {
+          testWidgets('width $width x text scale $scale: no exception, copy '
+              'button and date both still on the card', (tester) async {
+            tester.view.physicalSize = Size(width, 2400);
+            tester.view.devicePixelRatio = 1.0;
+            addTearDown(tester.view.reset);
+
+            await tester.pumpWidget(
+              routedApp(
+                routes: routesHosting(
+                  Scaffold(
+                    body: Builder(
+                      builder: (context) => MediaQuery(
+                        data: MediaQuery.of(
+                          context,
+                        ).copyWith(textScaler: TextScaler.linear(scale)),
+                        child: SingleChildScrollView(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              children: [
+                                OrderCard(order: worst),
+                                OrderCard(order: due),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+
+            expect(tester.takeException(), isNull);
+            // the buyer can still copy the number, and the date is not gone
+            expect(
+              find.byTooltip(AppStrings.ordersCopyOrderNoTooltip),
+              findsNWidgets(2),
+            );
+            expect(find.text('28 ธ.ค. 2569'), findsNWidgets(2));
+          });
+        }
+      }
+    },
+  );
+
+  group('A8-D6 header — the date is flush with the card\'s right edge', () {
+    // 800 wide at scale 1.0: order number, copy button and date all fit on
+    // one line, so "date on the right" must mean the right *edge*, not just
+    // "somewhere right of the order number". (402 wraps under the test
+    // font's wide glyphs — that width is read on the simulator.)
+    for (final width in [800.0, 600.0]) {
+      testWidgets('width $width: date right edge == card content right edge', (
+        tester,
+      ) async {
+        tester.view.physicalSize = Size(width, 2400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        await _pump(tester, orderSummaryFixture());
+
+        final card = tester.getRect(find.byType(OrderCard));
+        final date = tester.getRect(find.text('16 ธ.ค. 2569'));
+        final copy = tester.getRect(
+          find.byTooltip(AppStrings.ordersCopyOrderNoTooltip),
+        );
+        // card border (1) + AppSpacing.md padding
+        final contentRight = card.right - 1 - AppSpacing.md;
+        expect(date.right, closeTo(contentRight, 1));
+        // …and it is a real gap, not "touching the copy button"
+        expect(date.left - copy.right, greaterThan(AppSpacing.md));
+      });
+    }
   });
 
   group('A7-D3 — overdue is the server\'s flag, never the device clock', () {
@@ -158,25 +296,48 @@ void main() {
       expect(find.text('฿12,500.50'), findsOneWidget);
     });
 
-    testWidgets('the date is the buyer\'s local calendar day, not the UTC '
-        'day of the instant', (tester) async {
-      // 20:00Z on 6 March is already 7 March in +07 (Thailand).
+    testWidgets('the order date is `d ม.ค. พ.ศ.`, no time, on the buyer\'s '
+        'local calendar day', (tester) async {
+      // Local constructor: the same wall-clock date in every zone.
+      await _pump(
+        tester,
+        orderSummaryFixture(createdAt: DateTime(2026, 12, 17, 16, 11)),
+      );
+      expect(find.text('17 ธ.ค. 2569'), findsOneWidget);
+      expect(find.text('17 ธ.ค. 2569 16:11'), findsNothing);
+      // The old Gregorian `dd/MM/yyyy` is gone from every string on the card.
+      final texts = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => t.data ?? '')
+          .join('\n');
+      expect(texts, isNot(contains('/2026')));
+    });
+
+    testWidgets('an instant late on the UTC day shows the local day '
+        '(7 March in +07, not 6)', (tester) async {
       final instant = DateTime.utc(2026, 3, 6, 20);
-      String two(int n) => n.toString().padLeft(2, '0');
-      final local = instant.toLocal();
-      final expected = '${two(local.day)}/${two(local.month)}/${local.year}';
-
       await _pump(tester, orderSummaryFixture(createdAt: instant));
+      if (instant.toLocal().timeZoneOffset == const Duration(hours: 7)) {
+        expect(find.text('7 มี.ค. 2569'), findsOneWidget);
+        expect(find.text('6 มี.ค. 2569'), findsNothing);
+      } else {
+        expect(find.textContaining('มี.ค. 2569'), findsOneWidget);
+      }
+    });
 
-      expect(find.text(expected), findsOneWidget);
-      if (instant.toLocal().day != instant.day) {
-        // Only on a machine whose zone differs from UTC across this
-        // instant does the assertion above tell local from UTC. In +07:
-        expect(find.text('06/03/2026'), findsNothing);
-      }
-      if (instant.timeZoneOffset == const Duration(hours: 7)) {
-        expect(find.text('07/03/2026'), findsOneWidget);
-      }
+    testWidgets('A8-D6 layout: header row (order number + copy, date) sits '
+        'above a divider, the thumbnail below it', (tester) async {
+      await _pump(tester, orderSummaryFixture());
+      final orderNo = tester.getRect(find.text('PN-261216-0001'));
+      final date = tester.getRect(find.text('16 ธ.ค. 2569'));
+      final divider = tester.getRect(find.byType(Divider));
+      final thumb = tester.getRect(find.byKey(orderThumbnailPlaceholderKey));
+      // order number left, date right, same header row
+      expect(orderNo.left, lessThan(date.left));
+      expect((orderNo.center.dy - date.center.dy).abs(), lessThan(12));
+      // divider under the header, picture under the divider
+      expect(divider.top, greaterThan(orderNo.bottom - 1));
+      expect(thumb.top, greaterThan(divider.bottom - 1));
     });
 
     testWidgets('thumbnail null -> placeholder, no crash', (tester) async {
@@ -263,7 +424,7 @@ void main() {
       expect(find.text(AppStrings.ordersStatusPaymentRejected), findsNothing);
       expect(find.textContaining('ปฏิเสธ'), findsNothing);
       expect(find.textContaining('เหตุผล'), findsNothing);
-      expect(find.text(AppStrings.ordersStatusOther), findsOneWidget);
+      expect(find.text('ยกเลิกแล้ว'), findsOneWidget);
     });
 
     testWidgets('shipped: carrier, tracking number, copy button, 7-day '
@@ -301,46 +462,216 @@ void main() {
     });
   });
 
-  group('DISPUTED / REFUNDED / unknown — neutral, no way in', () {
-    for (final status in <OrderStatus?>[
-      OrderStatus.disputed,
-      OrderStatus.refunded,
-      OrderStatus.completed,
-      null,
-    ]) {
-      testWidgets('$status: neutral badge, only the order-number copy button', (
+  group('A8-D2/D3 — closed states, dates and due line', () {
+    final shipped = DateTime(2026, 12, 14, 9);
+
+    testWidgets('🔴 COMPLETED shows carrier, tracking + copy, ship date and '
+        'the 7-day notice, like SHIPPED', (tester) async {
+      await _pump(
         tester,
-      ) async {
+        orderSummaryFixture(
+          status: OrderStatus.completed,
+          carrier: 'Kerry',
+          trackingNo: 'KE123456',
+          shippedAt: shipped,
+        ),
+      );
+      expect(find.text('ขนส่ง: Kerry'), findsOneWidget);
+      expect(find.text('เลขพัสดุ: KE123456'), findsOneWidget);
+      expect(find.text('จัดส่งเมื่อ 14 ธ.ค. 2569'), findsOneWidget);
+      expect(
+        find.text(
+          'พบปัญหาเกี่ยวกับสินค้า ติดต่อ LINE @frameshine ภายใน 7 วันหลังจัดส่ง',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byTooltip(AppStrings.ordersCopyTrackingTooltip),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('SHIPPED shows the ship date as a line without a time', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        orderSummaryFixture(
+          status: OrderStatus.shipped,
+          trackingNo: 'KE1',
+          shippedAt: DateTime(2026, 12, 14, 9, 30),
+        ),
+      );
+      expect(find.text('จัดส่งเมื่อ 14 ธ.ค. 2569'), findsOneWidget);
+      expect(find.textContaining('09:30'), findsNothing);
+    });
+
+    testWidgets('DISPUTED shows tracking + ship date and NO 7-day notice', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        orderSummaryFixture(
+          status: OrderStatus.disputed,
+          carrier: 'Kerry',
+          trackingNo: 'KE777',
+          shippedAt: shipped,
+        ),
+      );
+      expect(find.text('เลขพัสดุ: KE777'), findsOneWidget);
+      expect(find.text('จัดส่งเมื่อ 14 ธ.ค. 2569'), findsOneWidget);
+      expect(find.text(AppStrings.ordersShippedProblemNote), findsNothing);
+      expect(find.textContaining('7 วัน'), findsNothing);
+    });
+
+    testWidgets('no shipped_at -> no "จัดส่งเมื่อ" line, in any state', (
+      tester,
+    ) async {
+      for (final status in OrderStatus.values) {
         await _pump(tester, orderSummaryFixture(status: status));
-        expect(tester.takeException(), isNull);
-        expect(find.text(AppStrings.ordersStatusOther), findsOneWidget);
-        expect(_tooltips(tester), {AppStrings.ordersCopyOrderNoTooltip});
-        expect(find.byType(ElevatedButton), findsNothing);
-        expect(find.byType(FilledButton), findsNothing);
-        expect(find.byType(OutlinedButton), findsNothing);
-        expect(find.byType(TextButton), findsNothing);
+        expect(
+          find.textContaining('จัดส่งเมื่อ'),
+          findsNothing,
+          reason: '$status',
+        );
+      }
+    });
+
+    for (final status in <OrderStatus>[
+      OrderStatus.cancelled,
+      OrderStatus.refunded,
+    ]) {
+      testWidgets('🔴 $status that is not a rejected payment never shows '
+          'cancellation_reason', (tester) async {
+        await _pump(
+          tester,
+          orderSummaryFixture(
+            status: status,
+            paymentStatus: OrderPaymentStatus.verified,
+            cancellationReason: 'เหตุผลภายในของระบบ',
+          ),
+        );
+        expect(find.textContaining('เหตุผล'), findsNothing);
+        expect(find.textContaining('ภายในของระบบ'), findsNothing);
       });
     }
+
+    testWidgets('🔴 REFUNDED + payment REJECTED says refunded, not rejected, '
+        'and hides the reason', (tester) async {
+      await _pump(
+        tester,
+        orderSummaryFixture(
+          status: OrderStatus.refunded,
+          paymentStatus: OrderPaymentStatus.rejected,
+          cancellationReason: 'ยอดไม่ตรง',
+        ),
+      );
+      expect(find.text('คืนเงินแล้ว'), findsOneWidget);
+      expect(find.textContaining('ปฏิเสธ'), findsNothing);
+      expect(find.textContaining('เหตุผล'), findsNothing);
+    });
+
+    testWidgets('awaiting payment: "โปรดชำระภายใน <date time 24h>"', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        orderSummaryFixture(paymentDueAt: DateTime(2026, 12, 17, 16, 11)),
+      );
+      expect(find.text('โปรดชำระภายใน 17 ธ.ค. 2569 16:11'), findsOneWidget);
+    });
+
+    testWidgets('payment_due_at null -> no due line', (tester) async {
+      await _pump(tester, orderSummaryFixture(paymentDueAt: null));
+      expect(find.textContaining('โปรดชำระภายใน'), findsNothing);
+    });
+
+    testWidgets('🔴 due date long past but the flag is false -> still '
+        'awaiting payment, with the due line (display value, no clock)', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        orderSummaryFixture(
+          paymentDueAt: DateTime(2001, 1, 2, 3, 4),
+          isPaymentOverdue: false,
+        ),
+      );
+      expect(find.text('รอชำระเงิน'), findsOneWidget);
+      expect(find.text('โปรดชำระภายใน 2 ม.ค. 2544 03:04'), findsOneWidget);
+    });
+
+    testWidgets('overdue card has no due line', (tester) async {
+      await _pump(
+        tester,
+        orderSummaryFixture(
+          paymentDueAt: DateTime(2026, 12, 17, 16, 11),
+          isPaymentOverdue: true,
+        ),
+      );
+      expect(find.text('หมดเวลาชำระ'), findsOneWidget);
+      expect(find.textContaining('โปรดชำระภายใน'), findsNothing);
+    });
+
+    test('the new line prefixes are exactly the A8 wording', () {
+      expect(AppStrings.ordersShippedAtPrefix, 'จัดส่งเมื่อ ');
+      expect(AppStrings.ordersPayByPrefix, 'โปรดชำระภายใน ');
+    });
+  });
+
+  group('unknown status — neutral, no way in', () {
+    testWidgets('null status: neutral badge, only the order-number copy '
+        'button', (tester) async {
+      await _pump(tester, orderSummaryFixture(status: null));
+      expect(tester.takeException(), isNull);
+      expect(find.text('สถานะอื่น ๆ'), findsOneWidget);
+      expect(_tooltips(tester), {AppStrings.ordersCopyOrderNoTooltip});
+      expect(find.byType(ElevatedButton), findsNothing);
+      expect(find.byType(FilledButton), findsNothing);
+      expect(find.byType(OutlinedButton), findsNothing);
+      expect(find.byType(TextButton), findsNothing);
+    });
   });
 
   group('closed world of what can be pressed on a card', () {
+    // Every display status, built from a row that fills every field the
+    // card might render — so a status that grew a button shows it here.
+    OrderSummary full(OrderStatus? status, {OrderPaymentStatus? payment}) =>
+        orderSummaryFixture(
+          status: status,
+          paymentStatus: payment,
+          carrier: 'Kerry',
+          trackingNo: 'KE1',
+          shippedAt: DateTime(2026, 12, 14, 9),
+          paymentDueAt: DateTime(2026, 12, 17, 16, 11),
+          cancellationReason: 'x',
+        );
     final allStates = <OrderSummary>[
-      orderSummaryFixture(),
+      full(OrderStatus.awaitingPayment),
       orderSummaryFixture(isPaymentOverdue: true),
-      orderSummaryFixture(status: OrderStatus.paymentReview),
-      orderSummaryFixture(status: OrderStatus.awaitingShipment),
-      orderSummaryFixture(
-        status: OrderStatus.cancelled,
-        paymentStatus: OrderPaymentStatus.rejected,
-        cancellationReason: 'x',
-      ),
-      orderSummaryFixture(
-        status: OrderStatus.shipped,
-        carrier: 'Kerry',
-        trackingNo: 'KE1',
-      ),
-      orderSummaryFixture(status: OrderStatus.disputed),
+      full(OrderStatus.paymentReview),
+      full(OrderStatus.awaitingShipment),
+      full(OrderStatus.cancelled, payment: OrderPaymentStatus.rejected),
+      full(OrderStatus.shipped),
+      full(OrderStatus.completed),
+      full(OrderStatus.cancelled, payment: OrderPaymentStatus.verified),
+      full(OrderStatus.refunded),
+      full(OrderStatus.disputed),
+      full(null),
     ];
+
+    test('the fixtures really cover every display status', () {
+      final covered = allStates
+          .map(
+            (o) => orderDisplayStatusOf(
+              status: o.status,
+              paymentStatus: o.paymentStatus,
+              isPaymentOverdue: o.isPaymentOverdue,
+            ),
+          )
+          .toSet();
+      expect(covered, OrderDisplayStatus.values.toSet());
+    });
 
     testWidgets('only copy buttons — no "report a problem", no "received" — '
         'in any state', (tester) async {
@@ -361,10 +692,60 @@ void main() {
           find.byType(InkWell).evaluate().length,
           find.byType(IconButton).evaluate().length,
         );
+        // The DISPUTED label and the 7-day notice are text, not "แจ้งปัญหา"
+        // / "ได้รับสินค้า" actions — and say neither.
         expect(find.textContaining('แจ้งปัญหา'), findsNothing);
         expect(find.textContaining('ได้รับสินค้า'), findsNothing);
         expect(find.textContaining('ยืนยันการรับ'), findsNothing);
       }
+    });
+
+    testWidgets('AC-11 — every display status with a shipped_at shows '
+        '"จัดส่งเมื่อ <date>" exactly once; without one, never', (
+      tester,
+    ) async {
+      for (final order in allStates) {
+        final display = orderDisplayStatusOf(
+          status: order.status,
+          paymentStatus: order.paymentStatus,
+          isPaymentOverdue: order.isPaymentOverdue,
+        );
+        // with shipped_at (the `full` rows carry one; the bare overdue row
+        // is rebuilt with it)
+        final withDate = orderSummaryFixture(
+          status: order.status,
+          paymentStatus: order.paymentStatus,
+          isPaymentOverdue: order.isPaymentOverdue,
+          shippedAt: DateTime(2026, 12, 14, 9),
+        );
+        await _pump(tester, withDate);
+        expect(
+          find.text('จัดส่งเมื่อ 14 ธ.ค. 2569'),
+          findsOneWidget,
+          reason: '$display with shipped_at',
+        );
+        final without = orderSummaryFixture(
+          status: order.status,
+          paymentStatus: order.paymentStatus,
+          isPaymentOverdue: order.isPaymentOverdue,
+        );
+        await _pump(tester, without);
+        expect(
+          find.textContaining('จัดส่งเมื่อ'),
+          findsNothing,
+          reason: '$display without shipped_at',
+        );
+      }
+    });
+
+    testWidgets('COMPLETED has exactly the two copy buttons (order number, '
+        'tracking) and nothing else', (tester) async {
+      await _pump(tester, full(OrderStatus.completed));
+      expect(find.byType(IconButton), findsNWidgets(2));
+      expect(_tooltips(tester), {
+        AppStrings.ordersCopyOrderNoTooltip,
+        AppStrings.ordersCopyTrackingTooltip,
+      });
     });
   });
 
