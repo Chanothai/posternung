@@ -69,13 +69,7 @@ const Map<String, String> _keepAliveAllowlist = {
 
 /// `<file basename>#<method>` → why that method may assign `state` after an
 /// `await` without `ref.mounted`. Every entry must point at a registered gap.
-const Map<String, String> _unmountedAssignmentAllowlist = {
-  'checkout_view_model.dart#submit':
-      'SCR-07 known_gap (INF-56): leaving /checkout while POST /orders is in '
-      'flight assigns state on a disposed notifier, and an early return would '
-      'drop an order the server already created (ADR-0037 A5). Needs a '
-      'decision on where the result goes; not a test-only fix',
-};
+const Map<String, String> _unmountedAssignmentAllowlist = {};
 
 const Set<String> _statefulKinds = {
   'NotifierProvider',
