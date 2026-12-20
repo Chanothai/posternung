@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -532,6 +534,97 @@ void main() {
 
       expect(tester.takeException(), isNull);
       await expectLeft(tester, app);
+    });
+
+    var createOrderCalls = 0;
+    setUp(() => createOrderCalls = 0);
+
+    // SCR-07 gap 1 (INF-56) — ADR-0037 A6-D1: while `POST /orders` is in
+    // flight the buyer can still leave (B9 / B8-3), and the response that
+    // lands on the dead screen must neither throw nor resurrect the flow.
+    Future<({GoRouter router, ProviderContainer container})>
+    pumpPushedSubmitting(WidgetTester tester, Completer<Order> inFlight) async {
+      when(
+        () => repository.createOrder(
+          reservationId: any(named: 'reservationId'),
+          shippingAddress: any(named: 'shippingAddress'),
+        ),
+      ).thenAnswer((_) {
+        createOrderCalls++;
+        return inFlight.future;
+      });
+      final app = await pumpPushed(tester);
+      await fillValidForm(tester);
+      await tapSubmit(tester);
+      await tester.pump();
+      expect(createOrderCalls, 1);
+      // Really submitting: the CTA shows its busy state, not the label.
+      expect(find.byType(CircularProgressIndicator), findsWidgets);
+      return app;
+    }
+
+    Order lateOrder() => Order(
+      id: 'o1',
+      orderNo: 'PN-260916-0001',
+      posterId: 'p1',
+      status: OrderStatus.awaitingPayment,
+      itemPrice: '450.00',
+      shippingFee: '0.00',
+      totalAmount: '450.00',
+      itemTitle: 'Blade Runner',
+      createdAt: DateTime.utc(2026, 9, 16),
+    );
+
+    Future<void> expectLateResponseHarmless(
+      WidgetTester tester,
+      ({GoRouter router, ProviderContainer container}) app,
+      Completer<Order> inFlight,
+      void Function() complete,
+    ) async {
+      await expectLeft(tester, app);
+      complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(tester.takeException(), isNull);
+      expect(app.container.read(checkoutFlowProvider), isNull);
+      expect(find.byType(CheckoutScreen), findsNothing);
+      expect(find.text('ORIGIN_STUB'), findsOneWidget);
+      expect(createOrderCalls, 1, reason: 'the late response must not re-POST');
+    }
+
+    testWidgets('R-4 (a) while submitting, the header back button is still '
+        'tappable and pops; the late 201 is harmless', (tester) async {
+      final inFlight = Completer<Order>();
+      final app = await pumpPushedSubmitting(tester, inFlight);
+
+      final back = find.byTooltip(AppStrings.checkoutBackButtonTooltip);
+      expect(back, findsOneWidget);
+      await tester.tap(back);
+
+      await expectLateResponseHarmless(
+        tester,
+        app,
+        inFlight,
+        () => inFlight.complete(lateOrder()),
+      );
+    });
+
+    testWidgets('R-4 (b) while submitting, system back pops; the late '
+        'failure is harmless', (tester) async {
+      final inFlight = Completer<Order>();
+      final app = await pumpPushedSubmitting(tester, inFlight);
+
+      await tester.binding.handlePopRoute();
+
+      await expectLateResponseHarmless(
+        tester,
+        app,
+        inFlight,
+        () => inFlight.completeError(
+          const OrderException(code: 'RESERVATION_NOT_ACTIVE'),
+        ),
+      );
     });
 
     testWidgets('(c) the route is genuinely poppable: `ModalRoute.'

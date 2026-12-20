@@ -54,6 +54,11 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
   /// Submits the order. A no-op if called from a terminal state
   /// ([CheckoutOrderCreated]/[CheckoutReservationLost]) or with no flow open
   /// — the screen disables the form in both cases, this is the backstop.
+  ///
+  /// If the provider is disposed while `POST /orders` is in flight (the buyer
+  /// left `/checkout`), the result is dropped here — the server is where the
+  /// order is found again. Unlike the reservation of A5-D2 nothing is lifted
+  /// into a longer-lived provider: see ADR-0037 Amendment 6, A6-D1.
   Future<void> submit(ShippingAddress address) async {
     if (state is CheckoutOrderCreated || state is CheckoutReservationLost) {
       return;
@@ -66,8 +71,10 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
       final order = await ref
           .read(createOrderProvider)
           .call(reservationId: flow.reservation.id, shippingAddress: address);
+      if (!ref.mounted) return;
       state = CheckoutOrderCreated(order);
     } on OrderException catch (e) {
+      if (!ref.mounted) return;
       state = _reservationLostCodes.contains(e.code)
           ? CheckoutReservationLost(e)
           : CheckoutFailed(e);
