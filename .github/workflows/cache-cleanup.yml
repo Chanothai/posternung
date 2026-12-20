@@ -12,6 +12,10 @@ permissions: {}
 jobs:
   cleanup:
     name: Delete PR caches
+    # A PR from a fork gets a read-only token whatever `permissions:` asks for,
+    # so the delete would 403 after the PR is closed. Fork caches expire on
+    # their own after 7 days unused.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
