@@ -1,0 +1,37 @@
+name: Cache cleanup
+
+# Drop the Actions caches a PR created once it is closed or merged. Caches
+# saved on refs/pull/N/merge are only readable by that PR, so after it closes
+# they are dead weight against the 10 GB repo limit (INF-57).
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  cleanup:
+    name: Delete PR caches
+    # A PR from a fork gets a read-only token whatever `permissions:` asks for,
+    # so the delete would 403 after the PR is closed. Fork caches expire on
+    # their own after 7 days unused.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete caches of refs/pull/${{ github.event.pull_request.number }}/merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_REF: refs/pull/${{ github.event.pull_request.number }}/merge
+        run: |
+          ids=$(gh cache list --ref "$PR_REF" --limit 100 --json id --jq '.[].id')
+          if [ -z "$ids" ]; then
+            echo "No caches for $PR_REF"
+            exit 0
+          fi
+          for id in $ids; do
+            gh cache delete "$id"
+          done
