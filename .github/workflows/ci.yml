@@ -132,8 +132,13 @@ jobs:
           restore-keys: |
             pub-${{ runner.os }}-
 
+      # Prefix match, not flavor names: the matrix has android-sit/uat/production,
+      # and an exact `== 'android'` never matched any of them, so this cache
+      # silently never ran (INF-57). The guard step below fails the job if it
+      # is skipped again.
       - name: Cache Gradle (android only)
-        if: matrix.platform == 'android'
+        id: gradle-cache
+        if: startsWith(matrix.platform, 'android')
         uses: actions/cache@v4
         with:
           path: |
@@ -142,6 +147,12 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
             gradle-${{ runner.os }}-
+
+      - name: Guard — Gradle cache must run on every Gradle build
+        if: (contains(matrix.build_cmd, 'build apk') || contains(matrix.build_cmd, 'appbundle')) && steps.gradle-cache.outcome != 'success'
+        run: |
+          echo "::error::Gradle cache step did not run successfully for ${{ matrix.platform }} (outcome='${{ steps.gradle-cache.outcome }}'). Check the 'if' of 'Cache Gradle' against the matrix platform names (INF-57)."
+          exit 1
 
       - name: Install dependencies
         run: flutter pub get
