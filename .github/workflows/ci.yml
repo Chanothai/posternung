@@ -31,8 +31,10 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: ${{ env.FLUTTER_CHANNEL }}
-          # Also caches ~/.pub-cache, keyed on pubspec.lock. A separate
-          # actions/cache step for the same path used to store it twice (INF-58).
+          # Also caches ~/.pub-cache, keyed on the Flutter version + pubspec.lock
+          # with no restore-keys: a lock or Flutter change re-downloads every
+          # package from pub.dev once. Accepted; a separate actions/cache step
+          # for the same path used to store it twice (INF-58).
           cache: true
 
       - name: Install dependencies
@@ -112,8 +114,10 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: ${{ env.FLUTTER_CHANNEL }}
-          # Also caches ~/.pub-cache, keyed on pubspec.lock. A separate
-          # actions/cache step for the same path used to store it twice (INF-58).
+          # Also caches ~/.pub-cache, keyed on the Flutter version + pubspec.lock
+          # with no restore-keys: a lock or Flutter change re-downloads every
+          # package from pub.dev once. Accepted; a separate actions/cache step
+          # for the same path used to store it twice (INF-58).
           cache: true
 
       # Prefix match, not flavor names: the matrix has android-sit/uat/production,
