@@ -31,17 +31,11 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: ${{ env.FLUTTER_CHANNEL }}
+          # Also caches ~/.pub-cache, keyed on the Flutter version + pubspec.lock
+          # with no restore-keys: a lock or Flutter change re-downloads every
+          # package from pub.dev once. Accepted; a separate actions/cache step
+          # for the same path used to store it twice (INF-58).
           cache: true
-
-      - name: Cache pub dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ${{ env.PUB_CACHE }}
-            ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
-          restore-keys: |
-            pub-${{ runner.os }}-
 
       - name: Install dependencies
         run: flutter pub get
@@ -120,22 +114,20 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: ${{ env.FLUTTER_CHANNEL }}
+          # Also caches ~/.pub-cache, keyed on the Flutter version + pubspec.lock
+          # with no restore-keys: a lock or Flutter change re-downloads every
+          # package from pub.dev once. Accepted; a separate actions/cache step
+          # for the same path used to store it twice (INF-58).
           cache: true
-
-      - name: Cache pub dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ${{ env.PUB_CACHE }}
-            ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
-          restore-keys: |
-            pub-${{ runner.os }}-
 
       # Prefix match, not flavor names: the matrix has android-sit/uat/production,
       # and an exact `== 'android'` never matched any of them, so this cache
       # silently never ran (INF-57). The guard step below fails the job if it
       # is skipped again.
+      # Whole ~/.gradle/caches on purpose (INF-58): caching only modules-2 +
+      # wrapper cut the cache from 1825 MB to 1224 MB but made the android-sit
+      # build step 66 s slower on a cache hit (1:49 -> 2:55), because the
+      # transforms Gradle rebuilds are kept here. Not worth it at ~6 of 10 GB.
       - name: Cache Gradle (android only)
         id: gradle-cache
         if: startsWith(matrix.platform, 'android')
