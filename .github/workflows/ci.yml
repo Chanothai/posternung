@@ -120,23 +120,21 @@ jobs:
       # and an exact `== 'android'` never matched any of them, so this cache
       # silently never ran (INF-57). The guard step below fails the job if it
       # is skipped again.
-      # Only what Gradle downloads from the network: dependencies (modules-2,
-      # Maven Central) and the Gradle distribution (wrapper). caches/<version>/
-      # transforms was 2.3 GB of a 3.4 GB ~/.gradle/caches on the runner and is
-      # rebuilt locally without network (INF-58).
+      # Whole ~/.gradle/caches on purpose (INF-58): caching only modules-2 +
+      # wrapper cut the cache from 1825 MB to 1224 MB but made the android-sit
+      # build step 66 s slower on a cache hit (1:49 -> 2:55), because the
+      # transforms Gradle rebuilds are kept here. Not worth it at ~6 of 10 GB.
       - name: Cache Gradle (android only)
         id: gradle-cache
         if: startsWith(matrix.platform, 'android')
         uses: actions/cache@v4
         with:
           path: |
-            ~/.gradle/caches/modules-2
+            ~/.gradle/caches
             ~/.gradle/wrapper
-            !~/.gradle/caches/modules-2/*.lock
-            !~/.gradle/caches/modules-2/gc.properties
-          key: gradle-deps-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
-            gradle-deps-${{ runner.os }}-
+            gradle-${{ runner.os }}-
 
       - name: Guard — Gradle cache must run on every Gradle build
         if: (contains(matrix.build_cmd, 'build apk') || contains(matrix.build_cmd, 'appbundle')) && steps.gradle-cache.outcome != 'success'
