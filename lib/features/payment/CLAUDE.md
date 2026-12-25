@@ -2,8 +2,9 @@
 
 SCR-08 slices **C1 + C2** (`ADR-0035` A12 · `ADR-0029` A3) — the payment page `/orders/:orderId/payment`
 from `GET /orders/{order_id}/payment`, and the buyer's "ฉันโอนแล้ว" (`POST …/payment/claim`, no body). Doors in:
-"ไปชำระเงิน" on the order-created view (`checkout/`) and on an order card (`orders/`), both by route **name +
-path parameter**, nothing in `extra`. **Not here, on purpose:** the terms checkbox / `terms_version` (slice T), QR,
+"ไปชำระเงิน" on the order-created view (`checkout/` — it goes to the orders tab first and pushes the payment page
+on top, so back is a freshly read list, not the stale "waiting" view) and on an order card (`orders/`), both by
+route **name + path parameter**, nothing in `extra`. **Not here, on purpose:** the terms checkbox / `terms_version` (slice T), QR,
 slip upload, a "are you sure?" dialog before the claim (not in the approved wording).
 
 ```
@@ -44,14 +45,18 @@ presentation/
   It asks the server again on a 5 → 10 → 20 → 30 s back-off until an answer arrives; "overdue" still comes only
   from `is_payment_overdue`. A payable page with no clock (no `Date`/`payment_due_at`) asks every 60 s. Nothing
   asks once the screen is gone or while the app is not in front (`paymentAppForegroundProvider`). 
-- 🔴 **Requests are numbered, ALL of them** (`OrderPaymentViewModel`): the first load (`build()`), reloads,
-  retries **and the claim** take a number from one counter. An answer — success or failure — older than the newest
-  one already shown is dropped. `build()` too: a reload or claim that answered while the first load was still on
-  its way is not overwritten by it (it hands back what is on screen). When the claim's answer arrives, every request
-  sent before that moment is fenced off (`_shown = _sent + 1`): a GET sent before the claim cannot paint "pay now"
-  over "under review". A reload keeps the old answer but flips to `AsyncLoading` (thin progress bar); with **no**
-  answer to keep (first load failed → "ลองใหม่") the screen shows the spinner, not the same error face again.
-  `retry()` ignores a press while a request is already out; the checking face's own button greys out likewise.
+- 🔴 **Which answer is shown — status first, sending order second** (`OrderPaymentViewModel._admit`). An order
+  only moves forward (`AWAITING_PAYMENT` → `PAYMENT_REVIEW` → anything else), so: (1) an answer further along
+  than anything received is always shown, however old its request (a claim's "under review" beats a GET sent after
+  it and answered before it); (2) an answer behind what is known is always dropped (a late "pay now" never paints
+  over "under review"; a claim's "under review" never pulls "confirmed" back); (3) at the same stage the newest
+  request wins. A failure is dropped once the claim got its 200, otherwise it follows request order. The first
+  load (`build()`), reloads, retries and the claim all go through the one `_admit`. 🔴 **A dropped answer must not
+  leave the state `AsyncLoading`**: the last request in flight puts the last settled state back (`_unstick`) —
+  the checking face only asks again while the state is not loading, so a stuck loading state stops it for good.
+  A reload keeps the old answer but flips to `AsyncLoading` (thin progress bar); with **no** answer to keep (first
+  load failed → "ลองใหม่") the screen shows the spinner, not the same error face again. `retry()` ignores a press
+  while a request is already out; the checking face's own button greys out likewise.
 - 🔴 **"ฉันโอนแล้ว"** exists on exactly two faces — payable and overdue (`paymentCanClaim`, A12-D3) — and nowhere
   else (not on rejected, review, not-configured, cancelled, 404/503, loading, checking). It is a plain press with no
   confirm dialog. The button's own state lives in `orderPaymentClaimViewModelProvider`, **not** in the page's answer
@@ -59,7 +64,9 @@ presentation/
   is the page, no extra GET, and the orders tab is invalidated; 409 → reload and show what the order really is;
   404 → not-found face; 429 → the approved "คุณกดถี่เกินไป…"; network/5xx → "แจ้งโอนไม่สำเร็จ…" and press again
   (safe — the server answers a repeat with the same result, A12-D2). `claim()` and `submit()` hold `keepAlive` until
-  they settle, so leaving the page mid-press still lands the answer and reloads the orders tab.
+  they settle (and release it on success **and** failure — tested), so leaving the page mid-press still lands the
+  answer. The orders tab is reloaded after every outcome except a 429 (200, 409, 404 and an unknown failure — the
+  server may have taken the claim). A bare HTTP 429 with no error envelope is the claim's rate-limit too.
 - **Rejected** (`CANCELLED` + `payment_status = REJECTED` — never `CANCELLED` alone): the A7-D7 badge, then
   `cancellation_reason` exactly as sent (no trim, no translation, nothing when blank), LINE, no button.
 - 🔴 **Overdue is the server's word.** `paymentViewKindOf` reads `is_payment_overdue` and nothing else; the

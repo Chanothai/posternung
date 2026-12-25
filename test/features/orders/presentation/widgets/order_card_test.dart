@@ -400,6 +400,31 @@ void main() {
       expect(find.text('เหตุผล: ยอดโอนไม่ตรงกับคำสั่งซื้อ'), findsOneWidget);
     });
 
+    testWidgets('🔴 L-3: the reason is drawn exactly as sent — the same '
+        'string the payment page draws, spaces and all — and blank is '
+        'hidden', (tester) async {
+      const reason = '  โอนใหม่อีกครั้ง  ';
+      await _pump(
+        tester,
+        orderSummaryFixture(
+          status: OrderStatus.cancelled,
+          paymentStatus: OrderPaymentStatus.rejected,
+          cancellationReason: reason,
+        ),
+      );
+      expect(find.text('เหตุผล: $reason'), findsOneWidget);
+
+      await _pump(
+        tester,
+        orderSummaryFixture(
+          status: OrderStatus.cancelled,
+          paymentStatus: OrderPaymentStatus.rejected,
+          cancellationReason: '   ',
+        ),
+      );
+      expect(find.textContaining('เหตุผล'), findsNothing);
+    });
+
     testWidgets('rejected with a null reason: badge only, no "เหตุผล"', (
       tester,
     ) async {

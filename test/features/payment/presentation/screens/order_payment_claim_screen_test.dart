@@ -785,4 +785,70 @@ void main() {
       expect(find.textContaining('เหตุผล: ยอดโอนไม่ตรง'), findsOneWidget);
     });
   });
+
+  group('🔴 H-1 at the screen', () {
+    testWidgets('P1: claim out, a reload sent after it answers "pay now" '
+        'first, then the claim answers 200 — the page ends UNDER REVIEW, '
+        'with no account on it', (tester) async {
+      final claim = Completer<OrderPayment>();
+      harness.answerWith(orderPaymentFixture());
+      harness.claimAnswer(() => claim.future);
+      await pump(tester);
+
+      await tapClaim(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(harness.calls, 2);
+
+      claim.complete(claimedFixture());
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text(AppStrings.paymentReviewNotice), findsOneWidget);
+      expect(find.textContaining(bankSetA.accountNo), findsNothing);
+    });
+
+    testWidgets('P5: the checking face keeps asking until it gets an answer '
+        '— a dropped answer does not leave it loading for good', (
+      tester,
+    ) async {
+      final claim = Completer<OrderPayment>();
+      final third = Completer<OrderPayment>();
+      var n = 0;
+      harness.answer(() {
+        n++;
+        if (n == 1) return Future.value(orderPaymentFixture());
+        if (n == 2) {
+          return Future.error(const OrderException(code: 'network_error'));
+        }
+        if (n == 3) return third.future;
+        return Future.value(orderPaymentFixture()); // a late "pay now"
+      });
+      harness.claimAnswer(() => claim.future);
+      await pump(tester);
+      await tapClaim(tester);
+
+      harness.clock.manualElapsed = const Duration(minutes: 31);
+      await tester.pump(const Duration(seconds: 1)); // zero -> ask #2 fails
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 5)); // back-off -> ask #3
+      await tester.pump();
+      expect(harness.calls, 3);
+
+      claim.complete(claimedFixture());
+      await tester.pump();
+      await tester.pump();
+      third.complete(orderPaymentFixture()); // "pay now" after under review
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text(AppStrings.paymentReviewNotice), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.textContaining(bankSetA.accountNo), findsNothing);
+    });
+  });
 }
