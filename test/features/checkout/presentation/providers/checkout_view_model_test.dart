@@ -276,6 +276,46 @@ void main() {
       },
     );
 
+    test(
+      'a second submit() while the first is in flight sends nothing: one '
+      'request, and the late 201 still ends as CheckoutOrderCreated',
+      () async {
+        keepViewModelAlive();
+        final pending = Completer<Order>();
+        when(
+          () => repository.createOrder(
+            reservationId: any(named: 'reservationId'),
+            shippingAddress: any(named: 'shippingAddress'),
+            termsVersion: any(named: 'termsVersion'),
+          ),
+        ).thenAnswer((_) => pending.future);
+        final vm = container.read(checkoutViewModelProvider.notifier);
+
+        final first = vm.submit(_address);
+        final second = vm.submit(_address);
+        await second;
+        expect(
+          container.read(checkoutViewModelProvider),
+          isA<CheckoutSubmitting>(),
+        );
+
+        pending.complete(_order());
+        await first;
+
+        verify(
+          () => repository.createOrder(
+            reservationId: any(named: 'reservationId'),
+            shippingAddress: any(named: 'shippingAddress'),
+            termsVersion: any(named: 'termsVersion'),
+          ),
+        ).called(1);
+        expect(
+          container.read(checkoutViewModelProvider),
+          isA<CheckoutOrderCreated>(),
+        );
+      },
+    );
+
     test('201 → CheckoutOrderCreated', () async {
       keepViewModelAlive();
       when(
