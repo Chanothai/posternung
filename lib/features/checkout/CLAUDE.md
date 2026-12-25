@@ -34,7 +34,7 @@ presentation/
     checkout_countdown_header.dart   # pinned SliverPersistentHeader (AC-8)
     checkout_order_summary.dart      # AppSectionCard
     checkout_address_form.dart       # AppSectionCard; fields styled by AppTheme.inputDecorationTheme
-    checkout_order_created_view.dart # AppSectionCard; CTA styled by AppTheme.elevatedButtonTheme
+    checkout_order_created_view.dart # AppSectionCard, scrolls; "ไปชำระเงิน" (primary, pushes orderPayment by name + id, no extra) + "กลับหน้าแรก" (outlined)
     checkout_reservation_lost_view.dart
 ```
 

@@ -140,12 +140,17 @@ class _OrderPaymentScreenState extends ConsumerState<OrderPaymentScreen>
     }
 
     final snapshot = async.value;
-    if (snapshot != null) return _loaded(snapshot.payment);
-    if (error != null) return _failed(error);
-    return const Center(child: CircularProgressIndicator());
+    if (snapshot != null) return _loaded(snapshot.payment, async.isLoading);
+    // 🔴 A request in flight wins over the error it is replacing: "ลองใหม่"
+    // on the first load's error face must show that something is happening,
+    // not the same face again (critic round 2, N-2).
+    if (async.isLoading || error == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return _failed(error);
   }
 
-  Widget _loaded(OrderPayment payment) {
+  Widget _loaded(OrderPayment payment, bool reloading) {
     final kind = paymentViewKindOf(payment);
     final display = orderDisplayStatusOf(
       status: payment.status,
@@ -164,7 +169,9 @@ class _OrderPaymentScreenState extends ConsumerState<OrderPaymentScreen>
             final clock = ref.watch(paymentCountdownProvider(widget.orderId));
             // 🔴 Clock at zero or last reload failed: no account, no amount.
             if (clock.checking) {
-              return PaymentCheckingView(onRetry: () => _notifier.refresh());
+              return PaymentCheckingView(
+                onRetry: reloading ? null : () => _notifier.refresh(),
+              );
             }
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -169,18 +169,16 @@ class PaymentCountdownNotifier extends Notifier<PaymentClock> {
     _ask();
   }
 
-  Future<void> _ask() async {
-    await ref.read(orderPaymentViewModelProvider(_orderId).notifier).refresh();
-    // The answer normally rebuilds this notifier and re-arms the timer; if it
-    // did not change anything, make sure the asking does not stop.
-    if (!ref.mounted) return;
-    if (state.checking && !(_timer?.isActive ?? false)) {
-      _timer = Timer(paymentCheckDelay(_attempt), () {
-        _attempt++;
-        _ask();
-      });
-    }
-  }
+  /// One ask. 🔴 Nothing here arms the next one: the answer (or the failure)
+  /// changes the view model's state, which rebuilds this notifier, and
+  /// [build] is the only place a timer is armed — and only while the screen
+  /// is open, the app is in front and no request is in flight. (A fallback
+  /// that re-armed a timer after the ask used to live here; it could only
+  /// fire when no rebuild followed, which cannot happen — every ask moves the
+  /// state through loading to an answer — and it would have asked from the
+  /// background.)
+  Future<void> _ask() =>
+      ref.read(orderPaymentViewModelProvider(_orderId).notifier).refresh();
 }
 
 final paymentCountdownProvider = NotifierProvider.autoDispose

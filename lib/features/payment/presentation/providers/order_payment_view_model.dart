@@ -53,9 +53,34 @@ class OrderPaymentViewModel extends AsyncNotifier<OrderPaymentSnapshot> {
   @override
   Future<OrderPaymentSnapshot> build() async {
     final mine = ++_sent;
-    final snapshot = await _fetch();
-    if (mine > _shown) _shown = mine;
+    final OrderPaymentSnapshot snapshot;
+    try {
+      snapshot = await _fetch();
+    } catch (_) {
+      // An old failure is as stale as an old answer.
+      if (mine < _shown) return _onScreen();
+      rethrow;
+    }
+    // 🔴 A reload or a claim may have answered while this first load was
+    // still on its way (the buyer pulled to refresh, the app was resumed).
+    // Returning this older answer would overwrite theirs — hand back what is
+    // on screen instead.
+    if (mine < _shown) return _onScreen();
+    _shown = mine;
     return snapshot;
+  }
+
+  /// What is already shown, for a late [build] to hand back unchanged. A
+  /// failed newer reload stays a failure.
+  OrderPaymentSnapshot _onScreen() {
+    final current = state;
+    if (current.hasError) {
+      Error.throwWithStackTrace(
+        current.error!,
+        current.stackTrace ?? StackTrace.current,
+      );
+    }
+    return current.requireValue;
   }
 
   Future<OrderPaymentSnapshot> _fetch() => _snapshotOf(
@@ -90,8 +115,10 @@ class OrderPaymentViewModel extends AsyncNotifier<OrderPaymentSnapshot> {
   }
 
   /// The error view's button: unlike [refresh] it shows the spinner again,
-  /// because the screen has nothing else to show.
+  /// because the screen has nothing else to show. Ignored while a request is
+  /// already on its way — a second press must not stack a second ask.
   Future<void> retry() async {
+    if (state.isLoading) return;
     final mine = ++_sent;
     state = const AsyncLoading();
     final next = await AsyncValue.guard(_fetch);

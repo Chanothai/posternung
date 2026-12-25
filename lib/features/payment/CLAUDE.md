@@ -1,29 +1,33 @@
 # lib/features/payment/
 
-SCR-08 slice **C1** (`ADR-0035` A12 · `ADR-0029` A3) — the payment page, **display only**: `/orders/:orderId/payment`
-from `GET /orders/{order_id}/payment`. **Not here yet, on purpose:** the "ฉันโอนแล้ว" button and
-`POST …/payment/claim` (not in the contract until GATE 2 — slice C2/A), any door into the page from checkout or
-the orders list (C2), the terms checkbox (slice T), `payment_status`/`cancellation_reason` (A12-D4, additive at
-GATE 2 — so a `CANCELLED` order reads "ยกเลิกแล้ว" here, never "ถูกปฏิเสธ").
+SCR-08 slices **C1 + C2** (`ADR-0035` A12 · `ADR-0029` A3) — the payment page `/orders/:orderId/payment`
+from `GET /orders/{order_id}/payment`, and the buyer's "ฉันโอนแล้ว" (`POST …/payment/claim`, no body). Doors in:
+"ไปชำระเงิน" on the order-created view (`checkout/`) and on an order card (`orders/`), both by route **name +
+path parameter**, nothing in `extra`. **Not here, on purpose:** the terms checkbox / `terms_version` (slice T), QR,
+slip upload, a "are you sure?" dialog before the claim (not in the approved wording).
 
 ```
 data/
-  datasources/  payment_remote_data_source.dart   # GET /api/v1/orders/{id}/payment · reads the `Date` header
+  datasources/  payment_remote_data_source.dart   # GET …/payment and POST …/payment/claim · reads the `Date` header
   models/        order_payment_model · bank_transfer_model       # freezed DTOs, checked against the contract
   repositories/  payment_repository_impl.dart
 domain/
   entities/      order_payment · bank_transfer_details
   repositories/  payment_repository.dart
-  usecases/      get_order_payment.dart
+  usecases/      get_order_payment · claim_order_payment
 presentation/
   payment_error_display.dart       # ORDER_NOT_FOUND / PAYMENT_DESTINATION_NOT_CONFIGURED code helpers (words for other failures: orders' mapper, reused)
-  payment_view_kind.dart           # pending · overdue · notReady · review · other — from server fields only
+  payment_view_kind.dart           # pending · overdue · notReady · review · rejected · other — from server fields only
+                                   # + paymentCanClaim(kind): the ONE switch for where "ฉันโอนแล้ว" exists
   payment_number_format.dart       # display-only grouping; the copy buttons never see it
   providers/     payment_providers (DI + stopwatch factory) · order_payment_view_model (AsyncNotifier, autoDispose.family)
                  · payment_countdown_provider (clock + checking + foreground, autoDispose)
+                 · order_payment_claim_view_model (the button: idle · submitting · failed, autoDispose.family)
   state/         order_payment_snapshot.dart      # answer + the Stopwatch born with it
+                 · order_payment_claim_state.dart # sealed: PaymentClaimIdle/Submitting/Failed(rateLimited|failed)
   screens/       order_payment_screen.dart
   widgets/       payment_pending_view · payment_checking_view · payment_notice_view · payment_copy_row
+                 · payment_claim_section
 ```
 
 ## Things worth knowing before touching this feature
@@ -39,14 +43,30 @@ presentation/
   `PaymentCheckingView` — a widget that is *given no payment data*, so it cannot show the account or the amount.
   It asks the server again on a 5 → 10 → 20 → 30 s back-off until an answer arrives; "overdue" still comes only
   from `is_payment_overdue`. A payable page with no clock (no `Date`/`payment_due_at`) asks every 60 s. Nothing
-  asks once the screen is gone or while the app is not in front (`paymentAppForegroundProvider`). The wording of
-  the checking face is **not yet owner-approved**.
-- **Requests are numbered** (`OrderPaymentViewModel`): an answer older than the newest one already shown is
-  dropped, whether it succeeded or failed. A reload keeps the old answer but flips to `AsyncLoading`, which the
-  screen shows as a thin progress bar.
+  asks once the screen is gone or while the app is not in front (`paymentAppForegroundProvider`). 
+- 🔴 **Requests are numbered, ALL of them** (`OrderPaymentViewModel`): the first load (`build()`), reloads,
+  retries **and the claim** take a number from one counter. An answer — success or failure — older than the newest
+  one already shown is dropped. `build()` too: a reload or claim that answered while the first load was still on
+  its way is not overwritten by it (it hands back what is on screen). When the claim's answer arrives, every request
+  sent before that moment is fenced off (`_shown = _sent + 1`): a GET sent before the claim cannot paint "pay now"
+  over "under review". A reload keeps the old answer but flips to `AsyncLoading` (thin progress bar); with **no**
+  answer to keep (first load failed → "ลองใหม่") the screen shows the spinner, not the same error face again.
+  `retry()` ignores a press while a request is already out; the checking face's own button greys out likewise.
+- 🔴 **"ฉันโอนแล้ว"** exists on exactly two faces — payable and overdue (`paymentCanClaim`, A12-D3) — and nowhere
+  else (not on rejected, review, not-configured, cancelled, 404/503, loading, checking). It is a plain press with no
+  confirm dialog. The button's own state lives in `orderPaymentClaimViewModelProvider`, **not** in the page's answer
+  (a reload mid-claim must not re-enable it). Outcomes (`OrderPaymentViewModel.claim()`): 200 → the claim's own answer
+  is the page, no extra GET, and the orders tab is invalidated; 409 → reload and show what the order really is;
+  404 → not-found face; 429 → the approved "คุณกดถี่เกินไป…"; network/5xx → "แจ้งโอนไม่สำเร็จ…" and press again
+  (safe — the server answers a repeat with the same result, A12-D2). `claim()` and `submit()` hold `keepAlive` until
+  they settle, so leaving the page mid-press still lands the answer and reloads the orders tab.
+- **Rejected** (`CANCELLED` + `payment_status = REJECTED` — never `CANCELLED` alone): the A7-D7 badge, then
+  `cancellation_reason` exactly as sent (no trim, no translation, nothing when blank), LINE, no button.
 - 🔴 **Overdue is the server's word.** `paymentViewKindOf` reads `is_payment_overdue` and nothing else; the
   countdown (`remainingAtReceipt − stopwatch.elapsed`, both server clocks) only *displays*, and at zero it
-  *asks again* — it never flips the page to "หมดเวลา". No `DateTime.now()`/own `Stopwatch(` in the feature except the
+  *asks again* — it never flips the page to "หมดเวลา". Only `build()` arms a timer (one `Timer` per rebuild, only
+  while the screen is open, the app is `resumed` — `inactive` counts as not in front — and no request is in flight);
+  `_ask()` arms nothing, because every ask moves the state loading → answer and so rebuilds. No `DateTime.now()`/own `Stopwatch(` in the feature except the
   one factory in `payment_providers.dart` (scan-enforced). No `Date` header → no clock row at all.
 - 🔴 **Coming back to the app reloads, always** (`didChangeAppLifecycleState(resumed)`); the new answer carries a new
   stopwatch, which is the re-anchor.
@@ -55,9 +75,10 @@ presentation/
 - 404 `ORDER_NOT_FOUND` (not found *or* not yours — same answer, A7-D4), 503 `PAYMENT_DESTINATION_NOT_CONFIGURED`
   and `bank_transfer: null` on a payable order each have a face; every state the buyer cannot move on from alone
   ends with `OrdersSupportNotice` (LINE, copyable — AC-9). A 404/503 on a reload replaces a stale account on screen.
-- The six owner-approved sentences are `AppStrings.payment*Notice/Hint`, pinned verbatim by
-  `payment_wording_test.dart`. The overdue sentence names a "ฉันโอนแล้ว" button that does not exist until C2 — safe
-  only because nothing links here yet.
+- The owner-approved sentences are `AppStrings.payment*Notice/Hint/Cta/RateLimited`, pinned verbatim by
+  `payment_wording_test.dart` (the "checking" sentence was approved at GATE 2). The overdue sentence names the
+  "ฉันโอนแล้ว" button, which that face now has. The one sentence not on the approved list is
+  `paymentClaimFailed` ("แจ้งโอนไม่สำเร็จ กรุณาลองอีกครั้ง").
 - Shared with `orders/` and moved to `core/` for this: `OrderStatusBadge`, `OrdersSupportNotice`, `CopyIconButton`
   (`core/widgets/`), `OrderDisplayStatus`/`OrderPaymentStatus` (`core/catalog/`), `formatCountdownMmSs`
   (`core/utils/`).

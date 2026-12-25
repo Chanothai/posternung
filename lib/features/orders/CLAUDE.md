@@ -47,7 +47,10 @@ support notice and copy button sit in `core/widgets/`, because `payment/` reads 
 - `total_amount` is a decimal **string**; format it with `formatThbDecimal`
   (string-only, never via `double`).
 - The only tappable things on a card are the copy buttons (order number,
-  tracking number); the page has the LINE `@frameshine` notice
+  tracking number) and — only on "รอชำระเงิน" / "หมดเวลาชำระ" — "ไปชำระเงิน"
+  (`context.pushNamed(orderPayment, pathParameters: {id})`, nothing in `extra`;
+  `OrderCard._canPay` is the one switch, an exhaustive `switch` over
+  `OrderDisplayStatus`); the page has the LINE `@frameshine` notice
   (`AppStrings.supportLineId`, same account as the PDPA channel) with a copy
   button — no `url_launcher`. Tests lock that closed set.
 - Reachable at `AppRoutes.ordersPath` behind `AuthGate`; system back goes to
@@ -57,9 +60,9 @@ support notice and copy button sit in `core/widgets/`, because `payment/` reads 
   `OrderCreatedView`'s only button still goes to `/home`.
 - The list asks for one page of 100; if `total > items.length` the screen says
   "แสดง N รายการล่าสุด". No load-more by design (small version).
-- Until `SCR-08` lands nothing writes `PAYMENT_REVIEW`, so on a device only
-  "รอชำระเงิน" and "หมดเวลาชำระ" are reachable — the other states are proven by
-  tests only.
+- Since `SCR-08` C2 the buyer can reach `PAYMENT_REVIEW` from the app ("ฉันโอนแล้ว");
+  `REJECTED`, shipped, etc. are still written only by the admin side, so those
+  states are proven by tests.
 - 🔴 **`ordersViewModelProvider` is `autoDispose` — the list's lifetime is the
   screen's.** It deliberately does not watch the session: `/orders` sits under
   `AuthGate`, and the router is a flat `GoRoute` tree, so leaving the tab or

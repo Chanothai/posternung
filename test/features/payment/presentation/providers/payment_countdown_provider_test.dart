@@ -363,4 +363,119 @@ void main() {
       await tester.pump();
     });
   });
+
+  group(
+    '🔴 critic round 2 (N-5/N-6): one ask at a time, only while in front',
+    () {
+      testWidgets(
+        'N-5 no second ask is stacked while one is still on its way — '
+        'however long it takes',
+        (tester) async {
+          final stuck = Completer<OrderPayment>();
+          var n = 0;
+          harness.answer(
+            () => ++n == 1 ? Future.value(twoSecondsLeft()) : stuck.future,
+          );
+          await pumpProbe(tester);
+          await reachZero(tester);
+          expect(harness.calls, 2);
+
+          await tester.pump(const Duration(minutes: 10));
+          expect(harness.calls, 2, reason: 'the ask is still out: ask nothing');
+          expect(shown(tester), '0!');
+
+          stuck.complete(fiveMinutesLeft());
+          await settle(tester);
+          expect(shown(tester), '300');
+        },
+      );
+
+      testWidgets('N-5 an ask that ends while the app is NOT in front does not '
+          'arm another one (the deleted fallback timer would have)', (
+        tester,
+      ) async {
+        final inFlight = Completer<OrderPayment>();
+        var n = 0;
+        harness.answer(
+          () => ++n == 1 ? Future.value(twoSecondsLeft()) : inFlight.future,
+        );
+        await pumpProbe(tester);
+        await reachZero(tester);
+        expect(harness.calls, 2);
+
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await tester.pump();
+        inFlight.completeError(Exception('offline'));
+        await settle(tester);
+        await tester.pump(const Duration(minutes: 5));
+        expect(harness.calls, 2, reason: 'backgrounded: no asking at all');
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+      });
+
+      testWidgets('N-6 "inactive" (the app switcher, a call banner) is not in '
+          'front either: no asking until it is resumed', (tester) async {
+        var n = 0;
+        harness.answer(() async {
+          if (++n == 1) return twoSecondsLeft();
+          throw Exception('offline');
+        });
+        await pumpProbe(tester);
+        await reachZero(tester);
+        expect(harness.calls, 2);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(minutes: 5));
+        expect(harness.calls, 2);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 5));
+        await settle(tester);
+        expect(harness.calls, 3);
+      });
+
+      testWidgets('N-6 a healthy answer resets the back-off: the next time the '
+          'page is checking it asks after 5 s again, not 20', (tester) async {
+        var n = 0;
+        harness.answer(() async {
+          n++;
+          if (n == 1) return twoSecondsLeft();
+          if (n <= 3) throw Exception('offline'); // asks 2 and 3 fail
+          return fiveMinutesLeft(); // ask 4 (after 5 s + 10 s) is healthy
+        });
+        await pumpProbe(tester);
+        await reachZero(tester);
+        await tester.pump(const Duration(seconds: 5));
+        await settle(tester);
+        await tester.pump(const Duration(seconds: 10));
+        await settle(tester);
+        expect(harness.calls, 4);
+        expect(shown(tester), '300');
+
+        // Checking again: the new stopwatch runs out and the reload fails.
+        // From here on every ask fails.
+        harness.answer(() async => throw Exception('offline'));
+        harness.clock.manualElapsed = const Duration(minutes: 6);
+        await tester.pump(const Duration(seconds: 1));
+        await settle(tester);
+        expect(harness.calls, 5);
+        expect(shown(tester), '0!');
+
+        await tester.pump(const Duration(seconds: 4));
+        expect(harness.calls, 5, reason: 'not before 5 s');
+        await tester.pump(const Duration(seconds: 1));
+        await settle(tester);
+        expect(harness.calls, 6, reason: 'back-off restarted at 5 s');
+      });
+    },
+  );
 }

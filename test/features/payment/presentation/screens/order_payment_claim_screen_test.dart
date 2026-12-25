@@ -553,6 +553,128 @@ void main() {
     );
   });
 
+  group('🔴 critic round 2 (N-2, N-3, N-7) at the screen', () {
+    testWidgets('N-2 "ลองใหม่" on the first load\'s error face shows that '
+        'something is happening, and the retry cannot be pressed again', (
+      tester,
+    ) async {
+      final retryAnswer = Completer<OrderPayment>();
+      var n = 0;
+      harness.answer(() {
+        if (++n == 1) {
+          return Future.error(const OrderException(code: 'network_error'));
+        }
+        return retryAnswer.future;
+      });
+      await pump(tester);
+      expect(find.text(AppStrings.paymentErrorTitle), findsOneWidget);
+
+      await tester.tap(find.text(AppStrings.ordersErrorRetryCta));
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text(AppStrings.paymentErrorTitle), findsNothing);
+      expect(find.text(AppStrings.ordersErrorRetryCta), findsNothing);
+      expect(harness.calls, 2);
+
+      retryAnswer.complete(orderPaymentFixture());
+      await settleFrames(tester);
+      expect(find.text(bankSetA.accountName), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    testWidgets('N-2 and when the retry fails again, the error face is back '
+        'with its button', (tester) async {
+      harness.answer(
+        () => Future.error(const OrderException(code: 'network_error')),
+      );
+      await pump(tester);
+      await tester.tap(find.text(AppStrings.ordersErrorRetryCta));
+      await settleFrames(tester);
+      expect(find.text(AppStrings.paymentErrorTitle), findsOneWidget);
+      expect(find.text(AppStrings.ordersErrorRetryCta), findsOneWidget);
+      expect(harness.calls, 2);
+    });
+
+    for (final code in [
+      'ORDER_NOT_FOUND',
+      'PAYMENT_DESTINATION_NOT_CONFIGURED',
+    ]) {
+      testWidgets('N-3 after a $code, a reload in flight does not flash the '
+          'old account back', (tester) async {
+        final third = Completer<OrderPayment>();
+        var n = 0;
+        harness.answer(() {
+          n++;
+          if (n == 1) return Future.value(orderPaymentFixture());
+          if (n == 2) return Future.error(OrderException(code: code));
+          return third.future;
+        });
+        await pump(tester);
+        expect(find.text(bankSetA.accountName), findsOneWidget);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await settleFrames(tester);
+        expectNoAccountOnScreen();
+        final faceBefore = find.byType(OrdersSupportNotice);
+        expect(faceBefore, findsOneWidget);
+
+        // A second reload, still on its way.
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        expect(harness.calls, 3);
+        expectNoAccountOnScreen();
+        expectNoClaimAnywhere();
+
+        third.complete(orderPaymentFixture());
+        await settleFrames(tester);
+        expect(find.text(bankSetA.accountName), findsOneWidget);
+      });
+    }
+
+    testWidgets('N-7 the "checking" face\'s own retry greys out while its '
+        'request is out — no second ask', (tester) async {
+      final retryAnswer = Completer<OrderPayment>();
+      var n = 0;
+      harness.answer(() {
+        n++;
+        if (n == 1) return Future.value(orderPaymentFixture());
+        if (n == 2) {
+          return Future.error(const OrderException(code: 'network_error'));
+        }
+        return retryAnswer.future;
+      });
+      await pump(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settleFrames(tester);
+      expect(find.text(AppStrings.paymentCheckingNotice), findsOneWidget);
+
+      await tester.tap(find.text(AppStrings.ordersErrorRetryCta));
+      await tester.pump();
+      expect(harness.calls, 3);
+      final retry = find.ancestor(
+        of: find.text(AppStrings.ordersErrorRetryCta),
+        matching: find.byWidgetPredicate((w) => w is OutlinedButton),
+      );
+      expect(tester.widget<OutlinedButton>(retry).onPressed, isNull);
+      await tester.tap(
+        find.text(AppStrings.ordersErrorRetryCta),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+      expect(harness.calls, 3);
+
+      retryAnswer.complete(orderPaymentFixture());
+      await settleFrames(tester);
+      expect(find.text(bankSetA.accountName), findsOneWidget);
+    });
+  });
+
   group('under the app theme (AppTheme.dark), not ThemeData() defaults', () {
     testWidgets('the button is the accent pill and meets the 48 dp target', (
       tester,

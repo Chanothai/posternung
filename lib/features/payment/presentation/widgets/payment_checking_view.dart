@@ -17,7 +17,9 @@ import '../../../../core/widgets/orders_support_notice.dart';
 class PaymentCheckingView extends StatelessWidget {
   const PaymentCheckingView({super.key, required this.onRetry});
 
-  final VoidCallback onRetry;
+  /// `null` while a request is already on its way: the button greys out
+  /// instead of stacking a second ask (critic round 2, N-7).
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {

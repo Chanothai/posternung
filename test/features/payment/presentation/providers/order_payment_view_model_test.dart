@@ -209,6 +209,144 @@ void main() {
     });
   });
 
+  group('🔴 N-1: the answer of build() is a request like any other', () {
+    test('a reload that answered while the first load was still on its way '
+        'is not overwritten by the first load\'s older answer', () async {
+      final first = Completer<OrderPayment>();
+      var n = 0;
+      harness.answer(() {
+        n++;
+        return n == 1
+            ? first.future
+            : Future.value(orderPaymentFixture(bankTransfer: bankSetB));
+      });
+      final container = harness.container();
+      final sub = container.listen(
+        orderPaymentViewModelProvider('o1'),
+        (_, _) {},
+      );
+      await container
+          .read(orderPaymentViewModelProvider('o1').notifier)
+          .refresh();
+      expect(sub.read().value!.payment.bankTransfer!.accountNo, '2222222222');
+
+      first.complete(orderPaymentFixture(bankTransfer: bankSetA));
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(
+        sub.read().value!.payment.bankTransfer!.accountNo,
+        '2222222222',
+        reason: 'the older first load must not paint over the newer reload',
+      );
+    });
+
+    test('same for a claim answer: the first load that lands after it is '
+        'dropped, so the page does not go back to "pay now"', () async {
+      final first = Completer<OrderPayment>();
+      harness.answer(() => first.future);
+      harness.claimAnswerWith(claimedFixture());
+      final container = harness.container();
+      final sub = container.listen(
+        orderPaymentViewModelProvider('o1'),
+        (_, _) {},
+      );
+      await container
+          .read(orderPaymentViewModelProvider('o1').notifier)
+          .claim();
+      expect(sub.read().value!.payment.status, OrderStatus.paymentReview);
+
+      first.complete(orderPaymentFixture());
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(sub.read().value!.payment.status, OrderStatus.paymentReview);
+    });
+
+    test('an older failed first load does not replace a newer good answer '
+        'with an error either', () async {
+      final first = Completer<OrderPayment>();
+      var n = 0;
+      harness.answer(() {
+        n++;
+        return n == 1 ? first.future : Future.value(orderPaymentFixture());
+      });
+      final container = harness.container();
+      final sub = container.listen(
+        orderPaymentViewModelProvider('o1'),
+        (_, _) {},
+      );
+      await container
+          .read(orderPaymentViewModelProvider('o1').notifier)
+          .refresh();
+      first.completeError(const OrderException(code: 'network_error'));
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(sub.read().hasError, isFalse);
+      expect(sub.read().value!.payment.status, OrderStatus.awaitingPayment);
+    });
+  });
+
+  group('🔴 N-4/N-7: retry() takes a number and is not stacked', () {
+    test(
+      'a retry whose answer lands after a newer reload\'s is dropped',
+      () async {
+        final asks = <Completer<OrderPayment>>[];
+        var n = 0;
+        harness.answer(() {
+          if (n++ == 0) {
+            return Future.error(const OrderException(code: 'network_error'));
+          }
+          final c = Completer<OrderPayment>();
+          asks.add(c);
+          return c.future;
+        });
+        final container = harness.container();
+        final sub = container.listen(
+          orderPaymentViewModelProvider('o1'),
+          (_, _) {},
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(sub.read().hasError, isTrue);
+        final vm = container.read(orderPaymentViewModelProvider('o1').notifier);
+
+        final retrying = vm.retry(); // sent first
+        final refreshing = vm.refresh(); // sent second
+        asks[1].complete(orderPaymentFixture(bankTransfer: bankSetB));
+        await refreshing;
+        asks[0].complete(orderPaymentFixture(bankTransfer: bankSetA));
+        await retrying;
+
+        expect(sub.read().value!.payment.bankTransfer!.accountNo, '2222222222');
+      },
+    );
+
+    test(
+      'a second retry() while one is on its way asks nothing more',
+      () async {
+        var n = 0;
+        final slow = Completer<OrderPayment>();
+        harness.answer(() {
+          if (n++ == 0) {
+            return Future.error(const OrderException(code: 'network_error'));
+          }
+          return slow.future;
+        });
+        final container = harness.container();
+        container.listen(orderPaymentViewModelProvider('o1'), (_, _) {});
+        await Future<void>.delayed(Duration.zero);
+        final vm = container.read(orderPaymentViewModelProvider('o1').notifier);
+
+        final a = vm.retry();
+        final b = vm.retry();
+        final c = vm.retry();
+        expect(harness.calls, 2, reason: 'the first load + ONE retry');
+        slow.complete(orderPaymentFixture());
+        await Future.wait([a, b, c]);
+        expect(harness.calls, 2);
+      },
+    );
+  });
+
   group('claim()', () {
     late ProviderContainer container;
     late ProviderSubscription<AsyncValue<OrderPaymentSnapshot>> sub;
