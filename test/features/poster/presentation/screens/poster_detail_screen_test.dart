@@ -1833,6 +1833,49 @@ void main() {
         expect(flow.posterSnapshot.id, 'p2');
       });
 
+      testWidgets('B\'s /checkout was opened and then popped; an orphan flow '
+          'of A is written; the next tap on B reaches /checkout holding B. '
+          '🔴 mutation-locking: dropping markCheckoutClosed() from '
+          'CheckoutFlowObserver turns this red', (tester) async {
+        await tapAThenLeaveForB(tester);
+        completerB.complete(rsv('r-b', 'p2'));
+        await tester.tap(buyNowButton());
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text(AppStrings.checkoutSubmitButtonLabel), findsOneWidget);
+
+        // The gap guard is wall-clock: let it run out so only "open" counts.
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+        );
+        router.pop();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        expect(find.text(AppStrings.checkoutSubmitButtonLabel), findsNothing);
+        expect(container.read(checkoutFlowProvider), isNull);
+
+        // A's answer finally lands: an orphan nobody opened.
+        completerA.complete(rsv('r-a', 'p1'));
+        await tester.pump();
+        await tester.pump();
+        expect(container.read(checkoutFlowProvider)?.reservation.id, 'r-a');
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+        );
+
+        await tester.tap(buyNowButton());
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        expect(tester.takeException(), isNull);
+        expect(find.text(AppStrings.checkoutSubmitButtonLabel), findsOneWidget);
+        final CheckoutFlowState? flow = container.read(checkoutFlowProvider);
+        expect(flow!.reservation.id, 'r-b');
+        expect(flow.posterSnapshot.id, 'p2');
+      });
+
       for (final aFirst in [true, false]) {
         testWidgets('A and B answer in the same turn (${aFirst ? 'A' : 'B'} '
             'first): B is on /checkout holding B either way — the gap '

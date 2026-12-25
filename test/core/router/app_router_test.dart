@@ -769,6 +769,81 @@ void main() {
       expect(find.byType(SnackBar), findsNothing);
     });
 
+    testWidgets('F-2 (in flight): back from the payment page while the '
+        'orders reload underneath is STILL running sends no second '
+        'GET /orders', (tester) async {
+      var listCalls = 0;
+      final hanging = Completer<PaginatedOrders>();
+      when(
+        () => ordersRepository.listMyOrders(
+          limit: any(named: 'limit'),
+          offset: any(named: 'offset'),
+        ),
+      ).thenAnswer((_) {
+        listCalls++;
+        if (listCalls == 1) {
+          return Future.value(
+            PaginatedOrders(
+              items: [orderSummaryFixture(id: uuid)],
+              total: 1,
+              limit: 100,
+              offset: 0,
+            ),
+          );
+        }
+        if (listCalls == 2) {
+          return Future<PaginatedOrders>.error(
+            const OrderException(code: 'network_error'),
+          );
+        }
+        return hanging.future;
+      });
+      when(
+        () => paymentRepository.getOrderPayment(any()),
+      ).thenAnswer((_) async => orderPaymentFixture());
+      when(() => paymentRepository.claimOrderPayment(any())).thenAnswer(
+        (_) async => throw const OrderException(code: 'network_error'),
+      );
+      final GoRouter router = await pumpAt(
+        tester,
+        AppRoutes.ordersPath,
+        session: const AsyncData<AuthUser?>(
+          AuthUser(uid: 'u1', email: 'a@b.co'),
+        ),
+        settle: false,
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.text(AppStrings.paymentEntryCta));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      final Finder claim = find.text(AppStrings.paymentClaimCta);
+      for (var i = 0; i < 2; i++) {
+        await tester.ensureVisible(claim);
+        await tester.pump();
+        await tester.tap(claim);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(listCalls, 3, reason: 'premise: the 2nd reload is hanging');
+
+      router.pop();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+
+      expect(find.byType(OrdersScreen), findsOneWidget);
+      expect(listCalls, 3, reason: 'a reload was stacked on one in flight');
+      hanging.complete(
+        PaginatedOrders(
+          items: [orderSummaryFixture(id: uuid)],
+          total: 1,
+          limit: 100,
+          offset: 0,
+        ),
+      );
+      await tester.pump();
+    });
+
     testWidgets(
       '${AppRoutes.orderPaymentPath} signed out is LoginScreen and the API '
       'is never asked',
