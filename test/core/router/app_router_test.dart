@@ -642,6 +642,133 @@ void main() {
       },
     );
 
+    // F-2 — the reload that failed underneath the payment page is not
+    // announced there; coming back must not show the old statuses in silence.
+    for (final reloadOnReturnWorks in [false, true]) {
+      testWidgets(
+        'F-2: back from the payment page after a failed reload underneath '
+        'reloads ONCE — '
+        '${reloadOnReturnWorks ? 'it works: fresh list, no SnackBar' : 'it fails too: the SnackBar, and no third attempt'}',
+        (tester) async {
+          var listCalls = 0;
+          when(
+            () => ordersRepository.listMyOrders(
+              limit: any(named: 'limit'),
+              offset: any(named: 'offset'),
+            ),
+          ).thenAnswer((_) async {
+            ++listCalls;
+            if (listCalls == 1 || (reloadOnReturnWorks && listCalls == 3)) {
+              return PaginatedOrders(
+                items: [orderSummaryFixture(id: uuid)],
+                total: 1,
+                limit: 100,
+                offset: 0,
+              );
+            }
+            throw const OrderException(code: 'network_error');
+          });
+          when(
+            () => paymentRepository.getOrderPayment(any()),
+          ).thenAnswer((_) async => orderPaymentFixture());
+          when(() => paymentRepository.claimOrderPayment(any())).thenAnswer(
+            (_) async => throw const OrderException(code: 'network_error'),
+          );
+          final GoRouter router = await pumpAt(
+            tester,
+            AppRoutes.ordersPath,
+            session: const AsyncData<AuthUser?>(
+              AuthUser(uid: 'u1', email: 'a@b.co'),
+            ),
+            settle: false,
+          );
+          await tester.pump();
+          await tester.pump();
+          await tester.tap(find.text(AppStrings.paymentEntryCta));
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 2));
+          final Finder claim = find.text(AppStrings.paymentClaimCta);
+          await tester.ensureVisible(claim);
+          await tester.pump();
+          await tester.tap(claim);
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          expect(listCalls, 2, reason: 'the reload underneath did not happen');
+
+          router.pop();
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 2));
+          await tester.pump(const Duration(seconds: 2));
+
+          expect(find.byType(OrdersScreen), findsOneWidget);
+          expect(listCalls, 3, reason: 'coming back must reload exactly once');
+          expect(
+            find.text(AppStrings.ordersErrorTitle),
+            reloadOnReturnWorks ? findsNothing : findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: find.byType(SnackBar),
+              matching: find.text(AppStrings.ordersErrorTitle),
+            ),
+            reloadOnReturnWorks ? findsNothing : findsOneWidget,
+          );
+          // The list is still there either way.
+          expect(find.text(AppStrings.paymentEntryCta), findsOneWidget);
+
+          // No loop: more time, and a rebuild, ask nothing more.
+          await tester.pump(const Duration(seconds: 30));
+          expect(listCalls, 3, reason: 'a failed reload must not be retried');
+        },
+      );
+    }
+
+    testWidgets('F-2 (negative): back from the payment page when the list '
+        'loaded fine asks nothing — the reload is for a failed load only', (
+      tester,
+    ) async {
+      var listCalls = 0;
+      when(
+        () => ordersRepository.listMyOrders(
+          limit: any(named: 'limit'),
+          offset: any(named: 'offset'),
+        ),
+      ).thenAnswer((_) async {
+        listCalls++;
+        return PaginatedOrders(
+          items: [orderSummaryFixture(id: uuid)],
+          total: 1,
+          limit: 100,
+          offset: 0,
+        );
+      });
+      when(
+        () => paymentRepository.getOrderPayment(any()),
+      ).thenAnswer((_) async => orderPaymentFixture());
+      final GoRouter router = await pumpAt(
+        tester,
+        AppRoutes.ordersPath,
+        session: const AsyncData<AuthUser?>(
+          AuthUser(uid: 'u1', email: 'a@b.co'),
+        ),
+        settle: false,
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.text(AppStrings.paymentEntryCta));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.byType(OrderPaymentScreen), findsOneWidget);
+
+      router.pop();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+
+      expect(find.byType(OrdersScreen), findsOneWidget);
+      expect(listCalls, 1);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
     testWidgets(
       '${AppRoutes.orderPaymentPath} signed out is LoginScreen and the API '
       'is never asked',
@@ -1594,8 +1721,8 @@ void main() {
     // ✏️ Corrected 2026-09-16 at code-critic round 2 (SCR-07 slice B, N-3).
     // The doc comment used to claim this router-level test could not
     // mutation-lock the guard at all, because `tester.pump()` with no
-    // duration doesn't fire the `Future(() {})` `CheckoutFlowObserver.didPop`
-    // defers its `checkoutFlowProvider` clearing into — so the popped screen
+    // duration doesn't fire the `Future(() {})` `CheckoutFlowObserver`
+    // (`didPop`/`didRemove`) defers its `checkoutFlowProvider` clearing into — so the popped screen
     // and its ViewModel looked torn down "together" only because the
     // observer's side effect hadn't run yet, not because they actually were.
     // That was never a real timing race; `pump(Duration.zero)` flushes that
