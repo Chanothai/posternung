@@ -23,11 +23,14 @@ import 'package:posternung/features/auth/presentation/screens/register_screen.da
 import 'package:posternung/features/checkout/domain/entities/order.dart';
 import 'package:posternung/core/catalog/order_status.dart';
 import 'package:posternung/features/checkout/domain/entities/reservation.dart';
+import 'package:posternung/features/checkout/domain/repositories/checkout_repository.dart';
 import 'package:posternung/features/checkout/presentation/providers/checkout_flow_provider.dart';
+import 'package:posternung/features/checkout/presentation/providers/checkout_providers.dart';
 import 'package:posternung/features/checkout/presentation/providers/checkout_view_model.dart';
 import 'package:posternung/features/checkout/presentation/screens/checkout_screen.dart';
 import 'package:posternung/features/checkout/presentation/state/checkout_state.dart';
 import 'package:posternung/features/checkout/presentation/widgets/checkout_address_form.dart';
+import 'package:posternung/features/checkout/presentation/widgets/checkout_countdown_header.dart';
 import 'package:posternung/features/checkout/presentation/widgets/checkout_order_created_view.dart';
 import 'package:posternung/features/checkout/presentation/widgets/checkout_reservation_lost_view.dart';
 import 'package:posternung/features/home/presentation/screens/home_screen.dart';
@@ -61,6 +64,8 @@ class _MockPosterRepository extends Mock implements PosterRepository {}
 
 class _MockOrdersRepository extends Mock implements OrdersRepository {}
 
+class _MockCheckoutRepository extends Mock implements CheckoutRepository {}
+
 /// A stand-in for the real view model — `LoginScreen` and the OTP screen
 /// both read `authViewModelProvider`, and the real one talks to Firebase at
 /// build time.
@@ -69,8 +74,8 @@ class _NoopAuthViewModel extends AuthViewModel {
   FutureOr<void> build() {}
 }
 
-PosterDetail _poster() => PosterDetail(
-  id: 'p1',
+PosterDetail _poster({String id = 'p1'}) => PosterDetail(
+  id: id,
   title: 'Blade Runner',
   price: '450.00',
   status: PosterStatus.available,
@@ -1294,11 +1299,16 @@ void main() {
     // at all, so `_onCountdownExpired`'s guard was never actually exercised
     // — removing it did not turn the test red. Confirmed by running the
     // guard-removal mutation against that version first.
-    Future<GoRouter> pumpOnCheckout(WidgetTester tester) async {
+    Future<GoRouter> pumpOnCheckout(
+      WidgetTester tester, {
+      CheckoutRepository? checkoutRepository,
+    }) async {
       late GoRouter router;
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            if (checkoutRepository != null)
+              checkoutRepositoryProvider.overrideWithValue(checkoutRepository),
             authViewModelProvider.overrideWith(_NoopAuthViewModel.new),
             posterRepositoryProvider.overrideWithValue(repository),
             paymentRepositoryProvider.overrideWithValue(paymentRepository),
@@ -1366,6 +1376,13 @@ void main() {
       expect(router.state.uri.toString(), AppRoutes.orderPayment('o1'));
       expect(router.state.extra, isNull);
       verify(() => paymentRepository.getOrderPayment('o1')).called(1);
+      // H-2: `go(orders)` removes `/checkout` without a `didPop`; the flow
+      // (and its reservation timer) must still end — the order exists.
+      expect(
+        container.read(checkoutFlowProvider),
+        isNull,
+        reason: 'leaving /checkout for the payment page left the flow open',
+      );
 
       await tester.tap(find.byTooltip(AppStrings.checkoutBackButtonTooltip));
       await tester.pump();
@@ -1383,6 +1400,91 @@ void main() {
           offset: any(named: 'offset'),
         ),
       ).called(1);
+    });
+
+    testWidgets('H-2: after "ไปชำระเงิน", "ซื้อเลย" on ANOTHER poster reaches '
+        'that poster\'s checkout with the new reservation\'s own clock '
+        '(the old flow did not swallow it), and back is still /orders', (
+      tester,
+    ) async {
+      when(() => paymentRepository.getOrderPayment(any())).thenAnswer(
+        (_) async =>
+            orderPaymentFixture(isPaymentOverdue: true, bankTransfer: null),
+      );
+      when(
+        () => ordersRepository.listMyOrders(
+          limit: any(named: 'limit'),
+          offset: any(named: 'offset'),
+        ),
+      ).thenAnswer(
+        (_) async => PaginatedOrders(
+          items: [orderSummaryFixture(id: 'o1', orderNo: 'PN-261216-0042')],
+          total: 1,
+          limit: 100,
+          offset: 0,
+        ),
+      );
+      final checkoutRepository = _MockCheckoutRepository();
+      final DateTime created = DateTime.utc(2026, 12, 16, 10);
+      when(() => checkoutRepository.reserveListing('p2')).thenAnswer(
+        (_) async => Reservation(
+          id: 'r2',
+          posterId: 'p2',
+          createdAt: created,
+          expiresAt: created.add(const Duration(minutes: 15)),
+          serverReceivedAt: created,
+        ),
+      );
+      when(
+        () => repository.getPosterDetail('p2'),
+      ).thenAnswer((_) async => _poster(id: 'p2'));
+      final GoRouter router = await pumpOnCheckout(
+        tester,
+        checkoutRepository: checkoutRepository,
+      );
+      container.read(checkoutViewModelProvider.notifier).state =
+          CheckoutOrderCreated(_order());
+      await tester.pump();
+      await tester.tap(find.text(AppStrings.paymentEntryCta));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.byType(OrderPaymentScreen), findsOneWidget);
+      expect(container.read(checkoutFlowProvider), isNull);
+
+      // Back to the orders tab, then open another poster.
+      await tester.tap(find.byTooltip(AppStrings.checkoutBackButtonTooltip));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(router.state.uri.toString(), AppRoutes.ordersPath);
+      router.push(AppRoutes.posterDetail('p2'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+
+      // The button sits below the fold of a lazy sliver list.
+      final Finder buyNow = find.text(AppStrings.posterDetailBuyNowButtonLabel);
+      await tester.scrollUntilVisible(buyNow, 300);
+      await tester.tap(buyNow);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+
+      expect(find.byType(CheckoutScreen), findsOneWidget);
+      expect(router.state.uri.toString(), AppRoutes.checkoutPath);
+      final CheckoutFlowState? flow = container.read(checkoutFlowProvider);
+      expect(flow?.reservation.posterId, 'p2');
+      // The new reservation's span is 15 minutes (the seeded one was 30); the
+      // flow's real `Stopwatch` has run a few ms, so the header floors to
+      // 14:59 — either is the new clock, 30:00/29:59 would be the old one.
+      expect(
+        find.descendant(
+          of: find.byType(CheckoutCountdownHeader),
+          matching: find.byWidgetPredicate(
+            (Widget w) =>
+                w is Text && const <String>{'15:00', '14:59'}.contains(w.data),
+          ),
+        ),
+        findsOneWidget,
+        reason: 'the countdown is not the new reservation\'s own span',
+      );
     });
 
     testWidgets('(a) OrderCreated → back home → reserving a new poster reaches '
@@ -1524,6 +1626,22 @@ void main() {
         expect(container.read(checkoutFlowProvider), isNotNull);
         return router;
       }
+
+      testWidgets('H-2: go() elsewhere (removes the page, no didPop) ends the '
+          'flow', (tester) async {
+        final GoRouter router = await pumpOnCheckout(tester);
+
+        router.go(AppRoutes.ordersPath);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+
+        expect(find.byType(CheckoutScreen), findsNothing);
+        expect(
+          container.read(checkoutFlowProvider),
+          isNull,
+          reason: 'the flow outlived /checkout after a go() that removed it',
+        );
+      });
 
       testWidgets('a refresh does NOT end the flow', (tester) async {
         final GoRouter router = await pumpOnCheckout(tester);

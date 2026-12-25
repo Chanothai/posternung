@@ -163,9 +163,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         order: order,
         // The payment page goes on top of the orders tab, so back from it is
         // the orders list (read fresh, the new order on it) and not this
-        // "waiting for payment" view again. Leaving /checkout ends the flow,
-        // which is right: the order exists. The id is the API's own; nothing
-        // else travels (A12-D6, SCR-08 AC-18).
+        // "waiting for payment" view again. `go` removes /checkout, which
+        // `CheckoutFlowObserver.didRemove` turns into the end of the flow —
+        // right, the order exists. The id is the API's own; nothing else
+        // travels (A12-D6, SCR-08 AC-18).
         onPay: () {
           // Taken before `go`: this screen is gone once the route changes.
           final router = GoRouter.of(context);

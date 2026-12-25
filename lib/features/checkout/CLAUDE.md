@@ -29,7 +29,7 @@ presentation/
     checkout_state.dart              # CheckoutReady/Submitting/Failed/ReservationLost/OrderCreated
     reserve_listing_state.dart       # ReserveListingIdle/Submitting/Failed
   checkout_error_display.dart        # ADR-0017 D4/D9 mapper — orders table (live) + reserve table (live, SCR-07 B3)
-  checkout_flow_observer.dart        # clears checkoutFlowProvider on real didPop
+  checkout_flow_observer.dart        # clears checkoutFlowProvider on real didPop / didRemove
   screens/checkout_screen.dart       # PopScope(canPop: true) + glass back button + sticky CTA bar (B9)
   widgets/
     checkout_countdown_header.dart   # pinned SliverPersistentHeader (AC-8)
@@ -134,7 +134,8 @@ presentation/
   in `PopScope(canPop: true)` and shows the same `GlassCircleButton` back
   button SCR-05 has — no confirm dialog, because the reservation is
   server-side for its 60 minutes and `ADR-0037` A5 hands the same
-  reservation back on a repeat "ซื้อเลย". `CheckoutFlowObserver.didPop`
+  reservation back on a repeat "ซื้อเลย". `CheckoutFlowObserver` (`didPop`, and
+  `didRemove` for a `go()` that drops the page)
   already clears the flow; the screen does not clear it a second time.
 - 🔴 **Terms acceptance (SCR-08 slice T, `ADR-0038`).** The tick (`_termsAccepted`, starts
   `false`) lives in `CheckoutScreen`'s State next to the address controllers, so it survives the
