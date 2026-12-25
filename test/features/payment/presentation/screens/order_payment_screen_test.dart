@@ -187,10 +187,14 @@ void main() {
         'is the server\'s total_amount, character for character', (
       tester,
     ) async {
-      // 17 significant digits: a `double` round trip changes this.
-      harness.answerWith(orderPaymentFixture(totalAmount: '12345678901234.56'));
+      // 2^53 + 1: the first integer a `double` cannot hold — a round trip
+      // through `num` (`formatThbPrice`) prints ...992.00, not ...993.00.
+      harness.answerWith(
+        orderPaymentFixture(totalAmount: '9007199254740993.00'),
+      );
       await pump(tester);
-      expect(find.text('฿12,345,678,901,234.56'), findsOneWidget);
+      expect(find.text('฿9,007,199,254,740,993.00'), findsOneWidget);
+      expect(find.text('฿9,007,199,254,740,992.00'), findsNothing);
     });
 
     testWidgets('🔴 AC-2 mutation (copy the formatted value): each copy '
@@ -358,7 +362,8 @@ void main() {
       expect(harness.clocks, hasLength(2));
     });
 
-    testWidgets('a reload that fails keeps the page and says so on the side', (
+    testWidgets('🔴 A12-D6 a reload that fails over a payable page: no stale '
+        'account is left standing — the "checking" face, retry, LINE', (
       tester,
     ) async {
       var n = 0;
@@ -373,9 +378,153 @@ void main() {
       await tester.pump();
       await tester.pump();
 
+      expectNoAccountOnScreen(tester);
+      expect(find.text('฿1,250.00'), findsNothing, reason: 'no amount either');
+      expect(find.text(AppStrings.paymentCountdownLabel), findsNothing);
+      expect(find.text(AppStrings.paymentCheckingNotice), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text(AppStrings.ordersErrorRetryCta), findsOneWidget);
+      expect(supportNotice, findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      // It does not announce a timeout: only the server does that.
+      expect(find.text(AppStrings.paymentOverdueNotice), findsNothing);
+
+      // The retry button asks, and a good answer brings the page back.
+      await tester.tap(find.text(AppStrings.ordersErrorRetryCta));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(harness.calls, 3);
+      expect(find.text(AppStrings.paymentCheckingNotice), findsOneWidget);
+    });
+
+    testWidgets('retry on the checking face recovers the payable page', (
+      tester,
+    ) async {
+      var n = 0;
+      harness.answer(() async {
+        if (n++ == 1) throw const OrderException(code: 'network_error');
+        return orderPaymentFixture();
+      });
+      await pump(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(AppStrings.paymentCheckingNotice), findsOneWidget);
+
+      await tester.tap(find.text(AppStrings.ordersErrorRetryCta));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
       expect(find.text(bankSetA.accountName), findsOneWidget);
+      expect(find.text(AppStrings.paymentCheckingNotice), findsNothing);
+    });
+
+    testWidgets('🔴 A12-D6 the clock at zero hides the account before the '
+        'answer is in, and the page comes back when the server says there '
+        'is time', (tester) async {
+      final second = Completer<OrderPayment>();
+      var n = 0;
+      harness.answer(
+        () => ++n == 1
+            ? Future.value(
+                orderPaymentFixture(
+                  serverReceivedAt: DateTime.utc(2026, 12, 25, 12, 59, 58),
+                ),
+              )
+            : second.future,
+      );
+      await pump(tester);
+      expect(find.text(bankSetA.accountName), findsOneWidget);
+
+      harness.clock.manualElapsed = const Duration(seconds: 3);
+      await tester.pump(const Duration(seconds: 1));
+      expectNoAccountOnScreen(tester);
+      expect(find.text(AppStrings.paymentCheckingNotice), findsOneWidget);
+      expect(find.text('00:00'), findsNothing);
+
+      second.complete(
+        orderPaymentFixture(
+          serverReceivedAt: DateTime.utc(2026, 12, 25, 12, 55),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(bankSetA.accountName), findsOneWidget);
+      expect(find.text('05:00'), findsOneWidget);
+      expect(find.text(AppStrings.paymentCheckingNotice), findsNothing);
+    });
+
+    testWidgets('a reload in flight on coming back says it is updating, and '
+        'the account stays readable meanwhile', (tester) async {
+      final second = Completer<OrderPayment>();
+      var n = 0;
+      harness.answer(
+        () => ++n == 1 ? Future.value(orderPaymentFixture()) : second.future,
+      );
+      await pump(tester);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.text(bankSetA.accountName), findsOneWidget);
+
+      second.complete(orderPaymentFixture());
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+    });
+
+    testWidgets('a reload that fails over a NON-payable page keeps it and '
+        'says so on the side', (tester) async {
+      var n = 0;
+      harness.answer(() async {
+        if (++n == 1) {
+          return orderPaymentFixture(
+            status: OrderStatus.paymentReview,
+            bankTransfer: null,
+          );
+        }
+        throw const OrderException(code: 'network_error');
+      });
+      await pump(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text(AppStrings.paymentReviewNotice), findsOneWidget);
       expect(find.byType(SnackBar), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('🔴 a reload that answers 503 replaces the stale account '
+        'with the approved sentence', (tester) async {
+      var n = 0;
+      harness.answer(() async {
+        if (++n == 1) return orderPaymentFixture();
+        throw OrderException.fromEnvelope(
+          backendEnvelopeFixture(
+            code: 'PAYMENT_DESTINATION_NOT_CONFIGURED',
+            message: 'x',
+            statusCode: 503,
+          ),
+        );
+      });
+      await pump(tester);
+      expect(find.text(bankSetA.accountName), findsOneWidget);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text(AppStrings.paymentNotConfiguredNotice), findsOneWidget);
+      expectNoAccountOnScreen(tester);
+      expect(find.text('฿1,250.00'), findsNothing);
+      expect(supportNotice, findsOneWidget);
     });
 
     testWidgets('a reload that answers 404 replaces the stale account '
@@ -531,9 +680,8 @@ void main() {
       expect(find.textContaining('bank_transfer'), findsNothing);
     });
 
-    testWidgets('🔴 AC-8: an error whose BACKEND message itself carries the '
-        'account is still never rendered as the account — transport errors '
-        'use this app\'s own words', (tester) async {
+    testWidgets('AC-8: a transport failure is shown in this app\'s own words '
+        'and carries no account', (tester) async {
       harness.answer(
         () async => throw const OrderException(code: 'network_error'),
       );
@@ -655,5 +803,50 @@ void main() {
       findsOneWidget,
     );
     expect(find.text(AppStrings.paymentTitle), findsOneWidget);
+  });
+
+  group('320 px wide at 2.0x text: nothing overflows, nothing is lost', () {
+    Future<void> small(WidgetTester tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+    }
+
+    testWidgets('pending', (tester) async {
+      await small(tester);
+      harness.answerWith(orderPaymentFixture());
+      await pump(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.text(bankSetA.accountName), findsOneWidget);
+    });
+
+    testWidgets('overdue', (tester) async {
+      await small(tester);
+      harness.answerWith(
+        orderPaymentFixture(isPaymentOverdue: true, bankTransfer: null),
+      );
+      await pump(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.text(AppStrings.paymentOverdueNotice), findsOneWidget);
+    });
+
+    testWidgets('checking', (tester) async {
+      await small(tester);
+      var n = 0;
+      harness.answer(() async {
+        if (++n == 1) return orderPaymentFixture();
+        throw const OrderException(code: 'network_error');
+      });
+      await pump(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text(AppStrings.paymentCheckingNotice), findsOneWidget);
+      expect(find.text(AppStrings.ordersErrorRetryCta), findsOneWidget);
+    });
   });
 }

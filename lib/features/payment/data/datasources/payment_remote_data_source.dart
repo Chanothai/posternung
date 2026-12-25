@@ -27,8 +27,10 @@ class PaymentRemoteDataSourceImpl implements PaymentRemoteDataSource {
 
   static const _dateHeader = 'date';
 
+  // The id comes from the route, which comes from a deep link: encode it so
+  // a crafted id cannot add path segments or a query to this request.
   static String _orderPaymentPath(String orderId) =>
-      '/api/v1/orders/$orderId/payment';
+      '/api/v1/orders/${Uri.encodeComponent(orderId)}/payment';
 
   @override
   Future<OrderPaymentModel> getOrderPayment(String orderId) => _guard(() async {

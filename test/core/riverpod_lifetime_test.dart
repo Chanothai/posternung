@@ -345,6 +345,7 @@ void main() {
         'OrderPaymentViewModel',
       );
       expect(byName['paymentCountdownProvider']?.mods, '.autoDispose.family');
+      expect(byName['paymentAppForegroundProvider']?.mods, '.autoDispose');
       expect(
         byName['paymentCountdownProvider']?.ctorClass,
         'PaymentCountdownNotifier',

@@ -20,10 +20,10 @@ presentation/
   payment_view_kind.dart           # pending · overdue · notReady · review · other — from server fields only
   payment_number_format.dart       # display-only grouping; the copy buttons never see it
   providers/     payment_providers (DI + stopwatch factory) · order_payment_view_model (AsyncNotifier, autoDispose.family)
-                 · payment_countdown_provider (autoDispose.family)
+                 · payment_countdown_provider (clock + checking + foreground, autoDispose)
   state/         order_payment_snapshot.dart      # answer + the Stopwatch born with it
   screens/       order_payment_screen.dart
-  widgets/       payment_pending_view · payment_notice_view · payment_copy_row
+  widgets/       payment_pending_view · payment_checking_view · payment_notice_view · payment_copy_row
 ```
 
 ## Things worth knowing before touching this feature
@@ -34,9 +34,19 @@ presentation/
   data source deliberately has no `logDebugDetail`/`debugDetail`: an error body on this path is where an account
   could one day be echoed (AC-8). The shared Dio's debug logger no longer prints error bodies for any route
   (`core/network/error_status_logger.dart`).
+- 🔴 **"Checking" (`ADR-0035` A12-D6, critic round 1).** When the clock reaches zero, or a reload fails while the
+  order is payable, `paymentCountdownProvider` reports `checking` and the screen swaps the pending view for
+  `PaymentCheckingView` — a widget that is *given no payment data*, so it cannot show the account or the amount.
+  It asks the server again on a 5 → 10 → 20 → 30 s back-off until an answer arrives; "overdue" still comes only
+  from `is_payment_overdue`. A payable page with no clock (no `Date`/`payment_due_at`) asks every 60 s. Nothing
+  asks once the screen is gone or while the app is not in front (`paymentAppForegroundProvider`). The wording of
+  the checking face is **not yet owner-approved**.
+- **Requests are numbered** (`OrderPaymentViewModel`): an answer older than the newest one already shown is
+  dropped, whether it succeeded or failed. A reload keeps the old answer but flips to `AsyncLoading`, which the
+  screen shows as a thin progress bar.
 - 🔴 **Overdue is the server's word.** `paymentViewKindOf` reads `is_payment_overdue` and nothing else; the
   countdown (`remainingAtReceipt − stopwatch.elapsed`, both server clocks) only *displays*, and at zero it
-  *reloads* — it never flips the page to "หมดเวลา". No `DateTime.now()`/own `Stopwatch(` in the feature except the
+  *asks again* — it never flips the page to "หมดเวลา". No `DateTime.now()`/own `Stopwatch(` in the feature except the
   one factory in `payment_providers.dart` (scan-enforced). No `Date` header → no clock row at all.
 - 🔴 **Coming back to the app reloads, always** (`didChangeAppLifecycleState(resumed)`); the new answer carries a new
   stopwatch, which is the re-anchor.

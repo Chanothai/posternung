@@ -72,6 +72,35 @@ void main() {
     expect(model.serverReceivedAt, DateTime.utc(2026, 12, 25, 12, 30));
   });
 
+  test('🔴 a DUPLICATED Date header does not throw: the first value is used '
+      '(Dio\'s `headers.value` would throw on two)', () async {
+    stubGet(
+      () async => ok(
+        headers: {
+          'date': [
+            'Fri, 25 Dec 2026 12:30:00 GMT',
+            'Fri, 25 Dec 2026 12:31:00 GMT',
+          ],
+        },
+      ),
+    );
+    final model = await dataSource.getOrderPayment(_orderId);
+    expect(model.serverReceivedAt, DateTime.utc(2026, 12, 25, 12, 30));
+  });
+
+  test('🔴 the order id is encoded before it goes into the path: a crafted '
+      'deep-link id cannot add segments or a query', () async {
+    stubGet(() async => ok());
+    await dataSource.getOrderPayment('../x/y?z=1#f');
+    final captured = verify(
+      () => dio.get<Map<String, dynamic>>(captureAny()),
+    ).captured;
+    final path = captured.single as String;
+    expect(path, '/api/v1/orders/..%2Fx%2Fy%3Fz%3D1%23f/payment');
+    expect(Uri.parse(path).pathSegments, hasLength(5));
+    expect(Uri.parse(path).hasQuery, isFalse);
+  });
+
   test('a missing or malformed Date header is null, not a failure', () async {
     stubGet(() async => ok());
     expect(

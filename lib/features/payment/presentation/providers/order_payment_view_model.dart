@@ -19,8 +19,21 @@ class OrderPaymentViewModel extends AsyncNotifier<OrderPaymentSnapshot> {
 
   // `async` so a synchronous throw underneath (a mocktail `thenThrow`) still
   // arrives as an `AsyncError`.
+  // Every request takes a number when it is sent. An answer older than the
+  // newest one already shown is dropped (`ADR-0035` A12-D6): a slow reply to
+  // an earlier ask must never paint over a newer one.
+  int _sent = 0;
+  int _shown = 0;
+
+  // `async` so a synchronous throw underneath (a mocktail `thenThrow`) still
+  // arrives as an `AsyncError`.
   @override
-  Future<OrderPaymentSnapshot> build() async => _fetch();
+  Future<OrderPaymentSnapshot> build() async {
+    final mine = ++_sent;
+    final snapshot = await _fetch();
+    if (mine > _shown) _shown = mine;
+    return snapshot;
+  }
 
   Future<OrderPaymentSnapshot> _fetch() async {
     // Read before the `await`: `ref` must not be touched once the screen is
@@ -31,23 +44,31 @@ class OrderPaymentViewModel extends AsyncNotifier<OrderPaymentSnapshot> {
     return OrderPaymentSnapshot(payment: payment, stopwatch: newStopwatch());
   }
 
-  /// Pull-to-refresh, app-resume and countdown-reached-zero. Does not flip
-  /// to `AsyncLoading` first, so what is on screen stays put while the
-  /// request runs. A failure stacks on the previous value (`hasValue` and
+  /// Pull-to-refresh, app-resume, countdown-reached-zero and the checking
+  /// poll. What is on screen stays put while the request runs, but the state
+  /// is `AsyncLoading` *with* the previous value/error, so the screen can say
+  /// "updating". A failure stacks on the previous value (`hasValue` and
   /// `hasError` both true).
   Future<void> refresh() async {
+    final mine = ++_sent;
+    state = const AsyncLoading<OrderPaymentSnapshot>(); // keeps the old value
     final next = await AsyncValue.guard(_fetch);
     // autoDispose: the buyer may have left while this was in flight.
     if (!ref.mounted) return;
+    if (mine < _shown) return; // a newer answer is already on screen
+    _shown = mine;
     state = next;
   }
 
   /// The error view's button: unlike [refresh] it shows the spinner again,
   /// because the screen has nothing else to show.
   Future<void> retry() async {
+    final mine = ++_sent;
     state = const AsyncLoading();
     final next = await AsyncValue.guard(_fetch);
     if (!ref.mounted) return; // see [refresh]
+    if (mine < _shown) return;
+    _shown = mine;
     state = next;
   }
 }

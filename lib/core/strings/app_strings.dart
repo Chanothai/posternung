@@ -441,6 +441,12 @@ abstract final class AppStrings {
   // do without. Listed in the SCR-08 C1 report for approval.
   static const String paymentTitle = 'ชำระเงิน';
   static const String paymentCountdownLabel = 'เหลือเวลาชำระเงิน';
+
+  /// ⚠️ Not yet owner-approved (`ADR-0035` A12-D6, after critic round 1) —
+  /// the wording the coordinator gave to use until it is.
+  static const String paymentCheckingNotice =
+      'กำลังตรวจสอบสถานะการชำระเงิน กรุณาอย่าเพิ่งโอนเงิน';
+  static const String paymentUpdatingLabel = 'กำลังอัปเดตข้อมูล';
   static const String paymentFieldBank = 'ธนาคาร';
   static const String paymentFieldAccountName = 'ชื่อบัญชี';
   static const String paymentFieldAccountNo = 'เลขบัญชี';

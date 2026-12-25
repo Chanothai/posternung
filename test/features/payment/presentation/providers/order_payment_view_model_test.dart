@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:posternung/core/error/order_exception.dart';
 import 'package:posternung/features/payment/domain/entities/order_payment.dart';
 import 'package:posternung/features/payment/presentation/providers/order_payment_view_model.dart';
+import 'package:posternung/features/payment/presentation/state/order_payment_snapshot.dart';
 
 import '../../../../support/payment_fixtures.dart';
 import '../../../../support/payment_harness.dart';
@@ -75,9 +76,10 @@ void main() {
     final refreshing = container
         .read(orderPaymentViewModelProvider('o1').notifier)
         .refresh();
-    // Still the old answer, not a spinner.
+    // Still the old answer (not a spinner) — and flagged as loading, so the
+    // screen can say it is updating.
     expect(sub.read().hasValue, isTrue);
-    expect(sub.read().isLoading, isFalse);
+    expect(sub.read().isLoading, isTrue);
 
     second.complete(orderPaymentFixture(bankTransfer: bankSetB));
     await refreshing;
@@ -134,6 +136,75 @@ void main() {
     expect(sub.read().isLoading, isTrue);
     await retrying;
     expect(sub.read().hasValue, isTrue);
+  });
+
+  group('🔴 answers that arrive out of order (A12-D6)', () {
+    // The n-th call to the API is answered by completers[n].
+    late List<Completer<OrderPayment>> asks;
+    late ProviderContainer container;
+    late ProviderSubscription<AsyncValue<OrderPaymentSnapshot>> sub;
+
+    Future<void> start() async {
+      asks = [];
+      var n = 0;
+      harness.answer(() {
+        if (n++ == 0) return Future.value(orderPaymentFixture());
+        final c = Completer<OrderPayment>();
+        asks.add(c);
+        return c.future;
+      });
+      container = harness.container();
+      sub = container.listen(orderPaymentViewModelProvider('o1'), (_, _) {});
+      await container.read(orderPaymentViewModelProvider('o1').future);
+    }
+
+    String account() => sub.read().value!.payment.bankTransfer!.accountNo;
+
+    test('an OLD answer that lands after a NEWER one is dropped', () async {
+      await start();
+      final vm = container.read(orderPaymentViewModelProvider('o1').notifier);
+      final a = vm.refresh(); // sent first
+      final b = vm.refresh(); // sent second
+      asks[1].complete(orderPaymentFixture(bankTransfer: bankSetB));
+      await b;
+      expect(account(), bankSetB.accountNo);
+
+      asks[0].complete(orderPaymentFixture(bankTransfer: bankSetA));
+      await a;
+      expect(
+        account(),
+        bankSetB.accountNo,
+        reason: 'the slow, older answer must not paint over the newer one',
+      );
+    });
+
+    test(
+      'an OLD failure that lands after a NEWER success is dropped too',
+      () async {
+        await start();
+        final vm = container.read(orderPaymentViewModelProvider('o1').notifier);
+        final a = vm.refresh();
+        final b = vm.refresh();
+        asks[1].complete(orderPaymentFixture(bankTransfer: bankSetB));
+        await b;
+        asks[0].completeError(Exception('late failure'));
+        await a;
+        expect(sub.read().hasError, isFalse);
+        expect(account(), bankSetB.accountNo);
+      },
+    );
+
+    test('in order, both land: the later one wins', () async {
+      await start();
+      final vm = container.read(orderPaymentViewModelProvider('o1').notifier);
+      final a = vm.refresh();
+      final b = vm.refresh();
+      asks[0].complete(orderPaymentFixture(bankTransfer: bankSetA));
+      await a;
+      asks[1].complete(orderPaymentFixture(bankTransfer: bankSetB));
+      await b;
+      expect(account(), bankSetB.accountNo);
+    });
   });
 }
 

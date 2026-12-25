@@ -8,7 +8,16 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'dart:async';
+
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:posternung/core/config/environment.dart';
+import 'package:posternung/core/config/environment_provider.dart';
+import 'package:posternung/core/network/api_client.dart';
+import 'package:posternung/core/network/token_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:posternung/core/network/error_status_logger.dart';
 
@@ -110,7 +119,89 @@ void main() {
       expect(lines.single, contains('connectionError'));
     },
   );
+
+  group('the app\'s REAL shared client (dioProvider), debug build', () {
+    // Everything the run console could receive: `debugPrint` (our logger) and
+    // `print` (PrettyDioLogger's default sink).
+    Future<List<String>> consoleDuring(
+      Future<void> Function(Dio dio) body,
+    ) async {
+      final console = <String>[];
+      final oldDebugPrint = debugPrint;
+      debugPrint = (String? m, {int? wrapWidth}) => console.add('$m');
+      final storage = _MockTokenStorage();
+      when(storage.readAccessToken).thenAnswer((_) async => null);
+      final container = ProviderContainer(
+        overrides: [
+          environmentProvider.overrideWithValue(Environment.sit),
+          tokenStorageProvider.overrideWithValue(storage),
+        ],
+      );
+      try {
+        await runZoned(
+          () async => body(container.read(dioProvider)),
+          zoneSpecification: ZoneSpecification(
+            print: (self, parent, zone, line) => console.add(line),
+          ),
+        );
+      } finally {
+        debugPrint = oldDebugPrint;
+        container.dispose();
+      }
+      return console;
+    }
+
+    test(
+      'carries ErrorStatusLogger, and a 503 whose body/details/headers '
+      'hold an account reaches the console as method, URL and status only',
+      () async {
+        late final bool hasLogger;
+        final console = await consoleDuring((dio) async {
+          hasLogger =
+              dio.interceptors.whereType<ErrorStatusLogger>().length == 1;
+          dio.httpClientAdapter = _Answer(503);
+          await expectLater(
+            dio.get<Object>('/api/v1/orders/abc/payment'),
+            throwsA(isA<DioException>()),
+          );
+        });
+
+        expect(hasLogger, isTrue);
+        final all = console.join('\n');
+        expect(all, contains('/api/v1/orders/abc/payment'));
+        expect(all, contains('503'));
+        for (final secret in [
+          _fakeAccountNo,
+          _fakeAccountName,
+          'bank_transfer',
+          'PAYMENT_DESTINATION_NOT_CONFIGURED',
+          'ยังไม่พร้อม',
+        ]) {
+          expect(
+            all,
+            isNot(contains(secret)),
+            reason: 'console leaked "$secret"',
+          );
+        }
+      },
+    );
+  });
+
+  test('a DioException whose `message` and `error` carry an account prints '
+      'neither — only method, URL and the type', () async {
+    dio.httpClientAdapter = _ThrowingWith(
+      message: 'boom $_fakeAccountNo',
+      error: 'FormatException: $_fakeAccountName',
+    );
+    await expectLater(dio.get<Object>('/x'), throwsA(isA<DioException>()));
+    expect(lines.single, isNot(contains(_fakeAccountNo)));
+    expect(lines.single, isNot(contains(_fakeAccountName)));
+    expect(lines.single, isNot(contains('boom')));
+    expect(lines.single, contains('unknown'));
+  });
 }
+
+class _MockTokenStorage extends Mock implements TokenStorage {}
 
 class _Throwing implements HttpClientAdapter {
   @override
@@ -121,6 +212,26 @@ class _Throwing implements HttpClientAdapter {
   ) => throw DioException.connectionError(
     requestOptions: options,
     reason: 'refused',
+  );
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _ThrowingWith implements HttpClientAdapter {
+  _ThrowingWith({required this.message, required this.error});
+  final String message;
+  final Object error;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) => throw DioException(
+    requestOptions: options,
+    message: message,
+    error: error,
   );
 
   @override

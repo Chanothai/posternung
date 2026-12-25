@@ -17,6 +17,7 @@ import '../payment_view_kind.dart';
 import '../providers/order_payment_view_model.dart';
 import '../providers/payment_countdown_provider.dart';
 import '../state/order_payment_snapshot.dart';
+import '../widgets/payment_checking_view.dart';
 import '../widgets/payment_notice_view.dart';
 import '../widgets/payment_pending_view.dart';
 
@@ -71,9 +72,13 @@ class _OrderPaymentScreenState extends ConsumerState<OrderPaymentScreen>
     // A reload that failed while an answer is on screen: keep the answer and
     // say so on the side (same intent as the orders tab).
     ref.listen(orderPaymentViewModelProvider(widget.orderId), (_, next) {
-      if (next.hasValue &&
+      final value = next.value;
+      if (value != null &&
           next.hasError &&
           !next.isLoading &&
+          // A payable page already covers a failed reload with the
+          // "checking" face; the side note is for the other faces.
+          paymentViewKindOf(value.payment) != PaymentViewKind.pending &&
           !isOrderNotFound(next.error) &&
           !isPaymentDestinationNotConfigured(next.error)) {
         ScaffoldMessenger.of(context)
@@ -98,12 +103,26 @@ class _OrderPaymentScreenState extends ConsumerState<OrderPaymentScreen>
         ),
         title: const Text(AppStrings.paymentTitle),
       ),
-      body: SafeArea(child: _body(async)),
+      body: SafeArea(
+        child: Column(
+          children: [
+            // The reload on coming back (or on reaching zero) is visible: the
+            // page still shows its last answer while it runs.
+            if (async.isLoading && async.hasValue)
+              const LinearProgressIndicator(
+                semanticsLabel: AppStrings.paymentUpdatingLabel,
+              ),
+            Expanded(child: _body(async)),
+          ],
+        ),
+      ),
     );
   }
 
   Widget _body(AsyncValue<OrderPaymentSnapshot> async) {
-    final error = async.hasError && !async.isLoading ? async.error : null;
+    // A reload in flight keeps the error it is replacing, so a 404/503 does
+    // not flash the stale account back while the buyer pulls to refresh.
+    final error = async.hasError ? async.error : null;
 
     // These two answers win over a stale snapshot underneath: the server has
     // just said the order is gone / the shop has no account, and showing the
@@ -137,11 +156,18 @@ class _OrderPaymentScreenState extends ConsumerState<OrderPaymentScreen>
     return switch (kind) {
       PaymentViewKind.pending => _scrollable(
         Consumer(
-          builder: (context, ref, _) => PaymentPendingView(
-            payment: payment,
-            bank: payment.bankTransfer!,
-            remaining: ref.watch(paymentCountdownProvider(widget.orderId)),
-          ),
+          builder: (context, ref, _) {
+            final clock = ref.watch(paymentCountdownProvider(widget.orderId));
+            // 🔴 Clock at zero or last reload failed: no account, no amount.
+            if (clock.checking) {
+              return PaymentCheckingView(onRetry: () => _notifier.refresh());
+            }
+            return PaymentPendingView(
+              payment: payment,
+              bank: payment.bankTransfer!,
+              remaining: clock.remaining,
+            );
+          },
         ),
       ),
       PaymentViewKind.overdue => _scrollable(

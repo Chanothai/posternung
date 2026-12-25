@@ -40,4 +40,12 @@ void main() {
   test('the LINE account in every sentence is the one account of the shop', () {
     expect(AppStrings.supportLineId, '@frameshine');
   });
+
+  test('the "checking" sentence is the coordinator\'s wording of 2026-12-25 '
+      '(owner approval still pending — change here AND in AppStrings)', () {
+    expect(
+      AppStrings.paymentCheckingNotice,
+      'กำลังตรวจสอบสถานะการชำระเงิน กรุณาอย่าเพิ่งโอนเงิน',
+    );
+  });
 }
