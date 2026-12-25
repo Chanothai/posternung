@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:posternung/core/error/order_exception.dart';
+import 'package:posternung/features/payment/presentation/payment_error_display.dart';
 import 'package:posternung/features/payment/data/datasources/payment_remote_data_source.dart';
 
 import '../../../../support/payment_fixtures.dart';
@@ -361,6 +362,20 @@ void main() {
         );
       });
     }
+
+    test('🔴 L-2: an HTTP 429 with NO error envelope (a proxy, a gateway) is '
+        'still the claim\'s "too many presses" — the code the screen matches '
+        'on — and on the GET it stays unknown', () async {
+      stubPostThrow(_dioError(429, data: '<html>slow down</html>'));
+      Object? caught;
+      try {
+        await dataSource.claimOrderPayment(_orderId);
+      } catch (e) {
+        caught = e;
+      }
+      expect(isPaymentClaimRateLimited(caught), isTrue);
+      expect((caught as OrderException).code, 'PAYMENT_CLAIM_RATE_LIMITED');
+    });
 
     test('🔴 AC-8: a `details` row echoing the account never reaches the '
         'exception on the claim path either', () async {

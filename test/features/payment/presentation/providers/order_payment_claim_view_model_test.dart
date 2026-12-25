@@ -160,10 +160,27 @@ void main() {
     expect(claim.read(), isA<PaymentClaimIdle>());
   });
 
-  test('409 and 404 end idle (the page itself shows the truth) and do not '
-      'claim success to the orders tab', () async {
+  test('🔴 M-2: 409, 404 and an outcome nobody knows (the network died; the '
+      'server may have taken it) all reload the orders tab', () async {
     await start();
-    final before = ordersLoads();
+
+    for (final code in [
+      'ORDER_TRANSITION_NOT_ALLOWED',
+      'ORDER_NOT_FOUND',
+      'network_error',
+      'server_error',
+    ]) {
+      final before = ordersLoads();
+      harness.claimFails(code);
+      await submit();
+      await container.read(ordersViewModelProvider.future);
+      expect(ordersLoads(), before + 1, reason: code);
+    }
+  });
+
+  test('409 and 404 end idle (the page itself shows the truth); a failure '
+      'the buyer can retry ends failed', () async {
+    await start();
 
     harness.claimFails('ORDER_TRANSITION_NOT_ALLOWED');
     await submit();
@@ -172,7 +189,10 @@ void main() {
     harness.claimFails('ORDER_NOT_FOUND');
     await submit();
     expect(claim.read(), isA<PaymentClaimIdle>());
-    expect(ordersLoads(), before);
+
+    harness.claimFails('network_error');
+    await submit();
+    expect(claim.read(), isA<PaymentClaimFailed>());
   });
 
   test('a failure carries no text from the server — the state is an enum, '
@@ -247,4 +267,87 @@ void main() {
     expect(harness.claimCalls, 1);
     expect(ordersCalls, before + 1);
   });
+
+  // M-1 — `keepAlive` is a promise to let go. Both providers hold one while a
+  // claim is out; if either is not released the page's state (and the bank
+  // account in it) outlives the screen.
+  for (final ok in [true, false]) {
+    for (final through in ['claim()', 'submit()']) {
+      testWidgets('🔴 M-1: after $through ${ok ? 'succeeds' : 'fails'} with '
+          'the page already left, neither provider stays alive', (
+        tester,
+      ) async {
+        final answer = Completer<OrderPayment>();
+        harness.claimAnswer(() => answer.future);
+        final mounted = ValueNotifier<bool>(true);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              paymentRepositoryProvider.overrideWithValue(harness.repository),
+              paymentStopwatchFactoryProvider.overrideWithValue(
+                () => ManualStopwatch(),
+              ),
+              ordersRepositoryProvider.overrideWithValue(orders),
+            ],
+            child: ValueListenableBuilder<bool>(
+              valueListenable: mounted,
+              builder: (context, on, _) => on
+                  ? Consumer(
+                      builder: (context, ref, _) {
+                        ref.watch(orderPaymentViewModelProvider('o1'));
+                        final s = ref.watch(
+                          orderPaymentClaimViewModelProvider('o1'),
+                        );
+                        return Text(
+                          'claim=${s.runtimeType}',
+                          textDirection: TextDirection.ltr,
+                        );
+                      },
+                    )
+                  : const SizedBox(),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(ValueListenableBuilder<bool>)),
+        );
+        expect(harness.calls, 1);
+
+        final Future<Object?> pressing = through == 'claim()'
+            ? container
+                  .read(orderPaymentViewModelProvider('o1').notifier)
+                  .claim()
+            : container
+                  .read(orderPaymentClaimViewModelProvider('o1').notifier)
+                  .submit();
+        mounted.value = false;
+        await tester.pump();
+        await tester.pump();
+        if (ok) {
+          answer.complete(claimedFixture());
+        } else {
+          answer.completeError(const OrderException(code: 'network_error'));
+        }
+        await pressing;
+        await tester.pump();
+        await tester.pump();
+
+        mounted.value = true;
+        await tester.pump();
+        await tester.pump();
+        expect(
+          harness.calls,
+          2,
+          reason: 'the page provider was kept alive past the claim',
+        );
+        expect(
+          find.text('claim=PaymentClaimIdle'),
+          findsOneWidget,
+          reason: 'the button provider was kept alive past the claim',
+        );
+      });
+    }
+  }
 }

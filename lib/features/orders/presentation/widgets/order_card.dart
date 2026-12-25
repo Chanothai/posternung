@@ -179,10 +179,10 @@ class OrderCard extends StatelessWidget {
         // 🔴 A7-D3: nothing was cancelled or released — say only that.
         return [const _Note(AppStrings.ordersOverdueNote), ?shippedLine];
       case OrderDisplayStatus.paymentRejected:
-        final reason = order.cancellationReason?.trim();
+        final reason = order.cancellationReason;
         return [
           // Verbatim: the admin's text is what the buyer reads (A7-D2).
-          if (reason != null && reason.isNotEmpty)
+          if (reason != null && reason.trim().isNotEmpty)
             _Note('${AppStrings.ordersRejectedReasonPrefix}$reason'),
           ?shippedLine,
         ];

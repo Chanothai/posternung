@@ -56,8 +56,10 @@ support notice and copy button sit in `core/widgets/`, because `payment/` reads 
 - Reachable at `AppRoutes.ordersPath` behind `AuthGate`; system back goes to
   `/home` (`TabBackToHomeScope`, `ADR-0037` A4-D2 #6).
 - 🔴 **Never route `OrderCreatedView` here without re-reading `ADR-0037` A4-D1**
-  — the order a buyer just placed must be on this list before it points here;
-  `OrderCreatedView`'s only button still goes to `/home`.
+  — the order a buyer just placed must be on this list before it points here.
+  Today `CheckoutOrderCreatedView` does go through here: "ไปชำระเงิน" there goes to
+  this tab and pushes the payment page on top, so back from payment is a list
+  that reads the order fresh.
 - The list asks for one page of 100; if `total > items.length` the screen says
   "แสดง N รายการล่าสุด". No load-more by design (small version).
 - Since `SCR-08` C2 the buyer can reach `PAYMENT_REVIEW` from the app ("ฉันโอนแล้ว");

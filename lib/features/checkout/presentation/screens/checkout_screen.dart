@@ -161,14 +161,20 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     return switch (state) {
       CheckoutOrderCreated(:final order) => CheckoutOrderCreatedView(
         order: order,
-        // Pushed, not replaced: back from the payment page lands here again
-        // with the checkout flow intact (`CheckoutFlowObserver` only reacts
-        // to `/checkout` itself being popped). The id is the API's own;
-        // nothing else travels (A12-D6, SCR-08 AC-18).
-        onPay: () => context.pushNamed(
-          AppRoutes.orderPaymentName,
-          pathParameters: {AppRoutes.orderIdParam: order.id},
-        ),
+        // The payment page goes on top of the orders tab, so back from it is
+        // the orders list (read fresh, the new order on it) and not this
+        // "waiting for payment" view again. Leaving /checkout ends the flow,
+        // which is right: the order exists. The id is the API's own; nothing
+        // else travels (A12-D6, SCR-08 AC-18).
+        onPay: () {
+          // Taken before `go`: this screen is gone once the route changes.
+          final router = GoRouter.of(context);
+          router.go(AppRoutes.ordersPath);
+          router.pushNamed(
+            AppRoutes.orderPaymentName,
+            pathParameters: {AppRoutes.orderIdParam: order.id},
+          );
+        },
         onBackHome: () => context.go(AppRoutes.homePath),
       ),
       CheckoutReservationLost(:final exception) => CheckoutReservationLostView(

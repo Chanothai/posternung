@@ -128,6 +128,10 @@ Widget _harness({
           path: AppRoutes.termsPath,
           builder: (_, _) => const _TermsStub(),
         ),
+      GoRoute(
+        path: AppRoutes.ordersPath,
+        builder: (_, _) => const Text('ORDERS_STUB'),
+      ),
       // Stand-in for the payment page: it shows the id it was given and
       // whether anything rode along in `extra` (nothing may — AC-18).
       GoRoute(
@@ -529,8 +533,8 @@ void main() {
       expect(find.text('PAYMENT_STUB a/b extra=null'), findsOneWidget);
     });
 
-    testWidgets('back from the payment page lands on the same order-created '
-        'view — the checkout flow was not ended by going there', (
+    testWidgets('🔴 back from the payment page lands on the ORDERS tab — not '
+        'on the order-created view that still says "รอชำระเงิน" (M-3)', (
       tester,
     ) async {
       late GoRouter router;
@@ -538,14 +542,16 @@ void main() {
 
       await tester.tap(find.text('ไปชำระเงิน'));
       await tester.pumpAndSettle();
+      expect(find.textContaining('PAYMENT_STUB'), findsOneWidget);
       expect(find.text('บันทึกคำสั่งซื้อแล้ว'), findsNothing);
 
       router.pop();
       await tester.pumpAndSettle();
 
-      expect(find.text('บันทึกคำสั่งซื้อแล้ว'), findsOneWidget);
-      expect(find.text('ไปชำระเงิน'), findsOneWidget);
-      expect(find.textContaining('PN-260916-0001'), findsOneWidget);
+      expect(find.text('ORDERS_STUB'), findsOneWidget);
+      expect(router.state.uri.toString(), AppRoutes.ordersPath);
+      expect(find.text('บันทึกคำสั่งซื้อแล้ว'), findsNothing);
+      expect(router.canPop(), isFalse, reason: 'checkout is not underneath');
     });
 
     group('320 px wide at 2.0x text', () {

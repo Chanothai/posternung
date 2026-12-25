@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/catalog/order_status.dart';
 import '../../../../core/error/order_exception.dart';
 import '../../domain/entities/order_payment.dart';
 import '../payment_error_display.dart';
@@ -39,41 +40,91 @@ class OrderPaymentViewModel extends AsyncNotifier<OrderPaymentSnapshot> {
 
   final String _orderId;
 
-  // Every request — a load, a reload, a retry **and a claim** — takes a number
-  // when it is sent, from this one counter. An answer older than the newest
-  // one already shown is dropped (`ADR-0035` A12-D6): a slow reply to an
-  // earlier ask must never paint over a newer one, and a read that was sent
-  // before the claim must never pull the page back to "pay now" after the
-  // claim's answer said "under review".
+  // What decides whether an answer is shown (`ADR-0035` A12-D6). An order only
+  // moves forward — AWAITING_PAYMENT, then PAYMENT_REVIEW, then anything
+  // else — so the *status* in an answer is the first judge, the order the
+  // requests were sent in only the second:
+  //   1. an answer further along than anything seen is always shown, however
+  //      old the request (a claim's "under review" beats a GET that was sent
+  //      after it and answered before it);
+  //   2. an answer behind what is already known is always dropped (a late
+  //      "pay now" never paints over "under review"; a claim's "under review"
+  //      never pulls a "confirmed" back);
+  //   3. at the same stage the newest request wins, as before.
+  // A failure is dropped once the claim has been answered 200, and otherwise
+  // follows the request order.
   int _sent = 0;
   int _shown = 0;
+  int _furthest = -1; // furthest status rank in any answer received
+  bool _claimAnswered = false;
+
+  // GET-type requests (a reload, a retry, the first load) still on the way.
+  // When the last one lands and its answer is dropped, the page must not be
+  // left in `AsyncLoading` with nothing coming to end it.
+  int _inFlight = 0;
+  AsyncValue<OrderPaymentSnapshot>? _settled; // what the page last settled on
+
+  static int? _rank(OrderPaymentSnapshot snapshot) =>
+      switch (snapshot.payment.status) {
+        OrderStatus.awaitingPayment => 0,
+        OrderStatus.paymentReview => 1,
+        null => null,
+        _ => 2,
+      };
+
+  // Decides one answer; `true` = show it. Records what it learns.
+  bool _admit(int mine, AsyncValue<OrderPaymentSnapshot> answer) {
+    final int? rank = answer.hasError ? null : _rank(answer.requireValue);
+    final bool show;
+    if (answer.hasError) {
+      show = !_claimAnswered && mine >= _shown;
+    } else if (rank != null && rank > _furthest) {
+      show = true;
+    } else if (rank != null && rank < _furthest) {
+      show = false;
+    } else {
+      show = mine >= _shown;
+    }
+    if (rank != null && rank > _furthest) _furthest = rank;
+    if (show && mine > _shown) _shown = mine;
+    return show;
+  }
+
+  void _settle(AsyncValue<OrderPaymentSnapshot> next) {
+    _settled = next;
+    state = next;
+  }
+
+  // A dropped answer ends its own "loading" if nothing else is coming.
+  void _unstick() {
+    final settled = _settled;
+    if (_inFlight == 0 && state.isLoading && settled != null) state = settled;
+  }
 
   // `async` so a synchronous throw underneath (a mocktail `thenThrow`) still
   // arrives as an `AsyncError`.
   @override
   Future<OrderPaymentSnapshot> build() async {
     final mine = ++_sent;
-    final OrderPaymentSnapshot snapshot;
-    try {
-      snapshot = await _fetch();
-    } catch (_) {
-      // An old failure is as stale as an old answer.
-      if (mine < _shown) return _onScreen();
-      rethrow;
+    _inFlight++;
+    final AsyncValue<OrderPaymentSnapshot> answer = await AsyncValue.guard(
+      _fetch,
+    );
+    _inFlight--;
+    // A reload or a claim may have answered while this first load was still
+    // on its way; if so, hand back what is on screen, not this older answer.
+    if (!_admit(mine, answer)) return _onScreen();
+    _settled = answer;
+    if (answer.hasError) {
+      Error.throwWithStackTrace(answer.error!, answer.stackTrace!);
     }
-    // 🔴 A reload or a claim may have answered while this first load was
-    // still on its way (the buyer pulled to refresh, the app was resumed).
-    // Returning this older answer would overwrite theirs — hand back what is
-    // on screen instead.
-    if (mine < _shown) return _onScreen();
-    _shown = mine;
-    return snapshot;
+    return answer.requireValue;
   }
 
   /// What is already shown, for a late [build] to hand back unchanged. A
   /// failed newer reload stays a failure.
   OrderPaymentSnapshot _onScreen() {
-    final current = state;
+    final current = _settled ?? state;
     if (current.hasError) {
       Error.throwWithStackTrace(
         current.error!,
@@ -105,13 +156,17 @@ class OrderPaymentViewModel extends AsyncNotifier<OrderPaymentSnapshot> {
   /// `hasError` both true).
   Future<void> refresh() async {
     final mine = ++_sent;
+    _inFlight++;
     state = const AsyncLoading<OrderPaymentSnapshot>(); // keeps the old value
     final next = await AsyncValue.guard(_fetch);
     // autoDispose: the buyer may have left while this was in flight.
     if (!ref.mounted) return;
-    if (mine < _shown) return; // a newer answer is already on screen
-    _shown = mine;
-    state = next;
+    _inFlight--;
+    if (_admit(mine, next)) {
+      _settle(next);
+    } else {
+      _unstick();
+    }
   }
 
   /// The error view's button: unlike [refresh] it shows the spinner again,
@@ -120,19 +175,23 @@ class OrderPaymentViewModel extends AsyncNotifier<OrderPaymentSnapshot> {
   Future<void> retry() async {
     if (state.isLoading) return;
     final mine = ++_sent;
+    _inFlight++;
     state = const AsyncLoading();
     final next = await AsyncValue.guard(_fetch);
     if (!ref.mounted) return; // see [refresh]
-    if (mine < _shown) return;
-    _shown = mine;
-    state = next;
+    _inFlight--;
+    if (_admit(mine, next)) {
+      _settle(next);
+    } else {
+      _unstick();
+    }
   }
 
-  /// "ฉันโอนแล้ว" — `POST …/payment/claim`, no body. The answer goes through
-  /// the same numbering as [refresh] (`ADR-0035` A12-D6), and what the page
-  /// does with each outcome is the contract's: 200 → show the answer; 409 →
-  /// ask again and show what the order really is; 404 → "not found"; 429 and
-  /// anything else → report it to the button, which stays pressable.
+  /// "ฉันโอนแล้ว" — `POST …/payment/claim`, no body. The answer is judged like
+  /// any other (see the rules above), and what the page does with each
+  /// outcome is the contract's: 200 → show the answer; 409 → ask again and
+  /// show what the order really is; 404 → "not found"; 429 and anything else
+  /// → report it to the button, which stays pressable.
   ///
   /// Keeps the provider alive until it has settled: a buyer who leaves the
   /// page right after pressing must not lose the answer (the order list is
@@ -146,12 +205,14 @@ class OrderPaymentViewModel extends AsyncNotifier<OrderPaymentSnapshot> {
       try {
         final snapshot = await _snapshotOf(claimOrder.call, newStopwatch);
         if (!ref.mounted) return PaymentClaimOutcome.applied;
-        // Every request sent up to now was sent before this answer arrived,
-        // so none of their answers may paint over it. (The server only moves
-        // this order forward; the next real reload will catch up.)
-        final newerAlreadyShown = mine < _shown;
-        _shown = _sent + 1;
-        if (ref.mounted && !newerAlreadyShown) state = AsyncData(snapshot);
+        // The server has accepted it: from here no failure may replace it.
+        _claimAnswered = true;
+        final answer = AsyncData<OrderPaymentSnapshot>(snapshot);
+        if (_admit(mine, answer)) {
+          _settle(answer);
+        } else {
+          _unstick();
+        }
         return PaymentClaimOutcome.applied;
       } on OrderException catch (e, stack) {
         if (!ref.mounted) return PaymentClaimOutcome.failed;
@@ -160,9 +221,11 @@ class OrderPaymentViewModel extends AsyncNotifier<OrderPaymentSnapshot> {
           return PaymentClaimOutcome.reloaded;
         }
         if (isOrderNotFound(e)) {
-          if (ref.mounted && mine >= _shown) {
-            _shown = mine;
-            state = AsyncError(e, stack);
+          final answer = AsyncError<OrderPaymentSnapshot>(e, stack);
+          if (_admit(mine, answer)) {
+            _settle(answer);
+          } else {
+            _unstick();
           }
           return PaymentClaimOutcome.notFound;
         }

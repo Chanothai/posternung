@@ -347,6 +347,253 @@ void main() {
     );
   });
 
+  group(
+    '🔴 H-1: the status decides, the order of sending only breaks ties',
+    () {
+      late ProviderContainer container;
+      late ProviderSubscription<AsyncValue<OrderPaymentSnapshot>> sub;
+      late OrderPaymentViewModel vm;
+
+      Future<void> start() async {
+        container = harness.container();
+        sub = container.listen(orderPaymentViewModelProvider('o1'), (_, _) {});
+        await container.read(orderPaymentViewModelProvider('o1').future);
+        vm = container.read(orderPaymentViewModelProvider('o1').notifier);
+      }
+
+      OrderStatus? shown() => sub.read().value?.payment.status;
+
+      // GET answers in the order the test completes them.
+      final List<Completer<OrderPayment>> gets = [];
+      Future<OrderPayment> nextGet() {
+        final c = Completer<OrderPayment>();
+        gets.add(c);
+        return c.future;
+      }
+
+      setUp(gets.clear);
+
+      void firstThenPending() {
+        var n = 0;
+        harness.answer(() {
+          n++;
+          return n == 1 ? Future.value(orderPaymentFixture()) : nextGet();
+        });
+      }
+
+      test('rule 1: a GET sent AFTER the claim and answered FIRST with "pay '
+          'now" does not make the claim\'s 200 vanish', () async {
+        firstThenPending();
+        final claim = Completer<OrderPayment>();
+        harness.claimAnswer(() => claim.future);
+        await start();
+
+        final claiming = vm.claim();
+        final reload = vm.refresh();
+        gets[0].complete(orderPaymentFixture()); // pay now, answered first
+        await reload;
+        expect(shown(), OrderStatus.awaitingPayment);
+
+        claim.complete(claimedFixture());
+        await claiming;
+
+        expect(shown(), OrderStatus.paymentReview);
+        expect(sub.read().isLoading, isFalse);
+        expect(sub.read().hasError, isFalse);
+      });
+
+      test('rule 1: the same when that GET FAILED first — the claim\'s 200 '
+          'replaces the failure', () async {
+        firstThenPending();
+        final claim = Completer<OrderPayment>();
+        harness.claimAnswer(() => claim.future);
+        await start();
+
+        final claiming = vm.claim();
+        final reload = vm.refresh();
+        gets[0].completeError(const OrderException(code: 'network_error'));
+        await reload;
+        expect(sub.read().hasError, isTrue);
+
+        claim.complete(claimedFixture());
+        await claiming;
+
+        expect(shown(), OrderStatus.paymentReview);
+        expect(sub.read().hasError, isFalse);
+        expect(sub.read().isLoading, isFalse);
+      });
+
+      test(
+        'rule 1: the claim\'s 200 first, then a GET sent after it answers '
+        '"pay now" — dropped, and the page is not left loading (rule 3)',
+        () async {
+          firstThenPending();
+          harness.claimAnswerWith(claimedFixture());
+          await start();
+
+          await vm.claim();
+          expect(shown(), OrderStatus.paymentReview);
+
+          final reload = vm.refresh(); // sent after the claim
+          expect(sub.read().isLoading, isTrue);
+          gets[0].complete(orderPaymentFixture());
+          await reload;
+
+          expect(shown(), OrderStatus.paymentReview);
+          expect(sub.read().isLoading, isFalse);
+          expect(sub.read().value!.payment.bankTransfer, isNull);
+        },
+      );
+
+      test('rule 1: after the claim a later FAILED GET is dropped too, and the '
+          'page goes back to what it showed', () async {
+        firstThenPending();
+        harness.claimAnswerWith(claimedFixture());
+        await start();
+        await vm.claim();
+
+        final reload = vm.refresh();
+        gets[0].completeError(const OrderException(code: 'network_error'));
+        await reload;
+
+        expect(shown(), OrderStatus.paymentReview);
+        expect(sub.read().hasError, isFalse);
+        expect(sub.read().isLoading, isFalse);
+      });
+
+      test('rule 1: a GET still in flight when the claim lands is dropped with '
+          'its "pay now", and nothing stays loading', () async {
+        firstThenPending();
+        final claim = Completer<OrderPayment>();
+        harness.claimAnswer(() => claim.future);
+        await start();
+
+        final claiming = vm.claim();
+        final r1 = vm.refresh();
+        final r2 = vm.refresh();
+        claim.complete(claimedFixture());
+        await claiming;
+        gets[0].complete(orderPaymentFixture());
+        gets[1].complete(orderPaymentFixture());
+        await Future.wait([r1, r2]);
+
+        expect(shown(), OrderStatus.paymentReview);
+        expect(sub.read().isLoading, isFalse);
+      });
+
+      test('rule 2: a claim whose 200 lands AFTER a read already showed '
+          '"confirmed" does not pull it back', () async {
+        firstThenPending();
+        final claim = Completer<OrderPayment>();
+        harness.claimAnswer(() => claim.future);
+        await start();
+
+        final claiming = vm.claim();
+        final reload = vm.refresh();
+        gets[0].complete(
+          orderPaymentFixture(status: OrderStatus.awaitingShipment),
+        );
+        await reload;
+        claim.complete(claimedFixture());
+        await claiming;
+
+        expect(shown(), OrderStatus.awaitingShipment);
+        expect(sub.read().isLoading, isFalse);
+      });
+
+      test('rule 2: a GET answering "under review" is NOT dropped because an '
+          'even newer GET answered "pay now" first', () async {
+        firstThenPending();
+        await start();
+
+        final older = vm.refresh(); // sent first
+        final newer = vm.refresh(); // sent second
+        gets[1].complete(orderPaymentFixture()); // pay now, answered first
+        await newer;
+        gets[0].complete(claimedFixture()); // under review, answered second
+        await older;
+
+        expect(shown(), OrderStatus.paymentReview);
+        expect(sub.read().isLoading, isFalse);
+      });
+
+      test('rule 2: and once it is under review a later "pay now" is dropped '
+          'whatever its number', () async {
+        firstThenPending();
+        await start();
+        final older = vm.refresh();
+        final newer = vm.refresh();
+        gets[0].complete(claimedFixture());
+        await older;
+        gets[1].complete(orderPaymentFixture());
+        await newer;
+
+        expect(shown(), OrderStatus.paymentReview);
+        expect(sub.read().isLoading, isFalse);
+      });
+
+      test('rule 3: a dropped answer of the LAST request in flight ends the '
+          'loading; one that is not the last leaves it to the last', () async {
+        firstThenPending();
+        await start();
+        final older = vm.refresh();
+        final newer = vm.refresh();
+        gets[1].complete(claimedFixture()); // newer, shown
+        await newer;
+        gets[0].complete(orderPaymentFixture()); // dropped
+        await older;
+        expect(sub.read().isLoading, isFalse);
+        expect(shown(), OrderStatus.paymentReview);
+
+        // One request dropped while another is still out: still loading, then
+        // the other settles it.
+        final a = vm.refresh();
+        final b = vm.refresh();
+        gets[3].complete(orderPaymentFixture()); // b answers pay now: dropped
+        await b;
+        expect(sub.read().isLoading, isTrue, reason: 'a is still on its way');
+        gets[2].complete(claimedFixture());
+        await a;
+        expect(sub.read().isLoading, isFalse);
+      });
+
+      test('L-1: a claim 404 that lands after a newer read already answered is '
+          'dropped; with nothing newer it is the page; after a 200 it never '
+          'is', () async {
+        firstThenPending();
+        final claim = Completer<OrderPayment>();
+        harness.claimAnswer(() => claim.future);
+        await start();
+
+        final claiming = vm.claim();
+        final reload = vm.refresh();
+        gets[0].complete(orderPaymentFixture());
+        await reload;
+        claim.completeError(const OrderException(code: 'ORDER_NOT_FOUND'));
+        expect(await claiming, PaymentClaimOutcome.notFound);
+        expect(sub.read().hasError, isFalse, reason: 'a newer answer exists');
+        expect(shown(), OrderStatus.awaitingPayment);
+
+        // Nothing newer: the 404 is the page.
+        harness.claimFails('ORDER_NOT_FOUND');
+        await vm.claim();
+        expect(sub.read().hasError, isTrue);
+      });
+
+      test('L-1: a 404 from a second claim after the first got its 200 is '
+          'dropped', () async {
+        firstThenPending();
+        harness.claimAnswerWith(claimedFixture());
+        await start();
+        await vm.claim();
+        harness.claimFails('ORDER_NOT_FOUND');
+        await vm.claim();
+        expect(sub.read().hasError, isFalse);
+        expect(shown(), OrderStatus.paymentReview);
+      });
+    },
+  );
+
   group('claim()', () {
     late ProviderContainer container;
     late ProviderSubscription<AsyncValue<OrderPaymentSnapshot>> sub;

@@ -58,6 +58,7 @@ class PaymentRemoteDataSourceImpl implements PaymentRemoteDataSource {
     () async => _parse(
       await _dio.post<Map<String, dynamic>>(_orderPaymentClaimPath(orderId)),
     ),
+    claimRoute: true,
   );
 
   // The `Date` header is the server's clock at the instant it answered —
@@ -70,7 +71,14 @@ class PaymentRemoteDataSourceImpl implements PaymentRemoteDataSource {
         ),
       );
 
-  Future<T> _guard<T>(Future<T> Function() action) async {
+  // The contract's code for the claim's 429 (`PAYMENT_CLAIM_RATE_LIMITED`);
+  // the presentation layer matches on the same string.
+  static const String _claimRateLimitedCode = 'PAYMENT_CLAIM_RATE_LIMITED';
+
+  Future<T> _guard<T>(
+    Future<T> Function() action, {
+    bool claimRoute = false,
+  }) async {
     try {
       return await action();
     } on DioException catch (e) {
@@ -79,6 +87,11 @@ class PaymentRemoteDataSourceImpl implements PaymentRemoteDataSource {
       final status = e.response?.statusCode;
       if (status == null) throw const OrderException(code: 'network_error');
       if (status >= 500) throw const OrderException(code: 'server_error');
+      // A 429 from a proxy has no envelope; on the claim it still means
+      // "too many presses" (A12-D2), not "unknown".
+      if (status == 429 && claimRoute) {
+        throw const OrderException(code: _claimRateLimitedCode);
+      }
       throw const OrderException(code: 'unknown_error');
     } on OrderException {
       rethrow;

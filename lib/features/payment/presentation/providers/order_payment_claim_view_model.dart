@@ -43,9 +43,12 @@ class OrderPaymentClaimViewModel extends Notifier<PaymentClaimState> {
         PaymentClaimOutcome.reloaded ||
         PaymentClaimOutcome.notFound => const PaymentClaimIdle(),
       };
-      // The order moved on the server: the orders tab (still open under this
-      // page when the buyer came from a card) must read it again.
-      if (outcome == PaymentClaimOutcome.applied) {
+      // The order may have moved on the server: the orders tab (still open
+      // under this page when the buyer came from a card) must read it again.
+      // Everything but a 429 counts — 200, a 409 (it already moved), a 404,
+      // and an outcome nobody knows (the network died; the server may have
+      // taken it). A 429 changed nothing.
+      if (outcome != PaymentClaimOutcome.rateLimited) {
         ref.invalidate(ordersViewModelProvider);
       }
     } finally {

@@ -36,7 +36,7 @@ presentation/
     checkout_order_summary.dart      # AppSectionCard
     checkout_address_form.dart       # AppSectionCard; fields styled by AppTheme.inputDecorationTheme
     checkout_terms_acceptance.dart   # AppSectionCard: Closed Beta badge + the ONLY checkbox + link to /terms (SCR-08 AC-19)
-    checkout_order_created_view.dart # AppSectionCard, scrolls; "ไปชำระเงิน" (primary, pushes orderPayment by name + id, no extra) + "กลับหน้าแรก" (outlined)
+    checkout_order_created_view.dart # AppSectionCard, scrolls; "ไปชำระเงิน" (primary: go(orders) then push orderPayment by name + id, no extra) + "กลับหน้าแรก" (outlined)
     checkout_reservation_lost_view.dart
 ```
 
