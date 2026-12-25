@@ -593,6 +593,26 @@ abstract final class AppStrings {
       'คำสั่งซื้อนี้ยังไม่มีผลจนกว่าจะชำระเงิน';
   static const String checkoutOrderCreatedHomeCta = 'กลับหน้าแรก';
 
+  // --- Terms of sale (SCR-08 slice T, `ADR-0038`) ---
+  //
+  // 🔴 Owner-approved wording 2026-12-25 (`screens.yaml` SCR-08), used as
+  // written: [checkoutTermsCheckboxLabel], [termsBetaBadge],
+  // [checkoutErrorTermsVersionMismatch]. The rest ([checkoutTermsLinkText],
+  // [checkoutTermsRequiredError], [termsPageTitle], [termsVersionLabelPrefix])
+  // is new UI wording, reported to the owner at the hand-off — change it only
+  // with them. The terms *body* is not here at all: it lives in
+  // `features/terms/presentation/terms_content.dart`.
+  static const String checkoutTermsCheckboxLabel =
+      'ฉันอ่านและยอมรับเงื่อนไขการซื้อขาย';
+  static const String termsBetaBadge = 'ฉบับทดลอง Closed Beta';
+  static const String checkoutErrorTermsVersionMismatch =
+      'เงื่อนไขการซื้อขายมีการปรับปรุง กรุณาอัปเดตแอปก่อนสั่งซื้อ';
+  static const String checkoutTermsLinkText = 'อ่านเงื่อนไขการซื้อขาย';
+  static const String checkoutTermsRequiredError =
+      'กรุณาติ๊กยอมรับเงื่อนไขการซื้อขายก่อนสั่งซื้อ';
+  static const String termsPageTitle = 'เงื่อนไขการซื้อขาย';
+  static const String termsVersionLabelPrefix = 'ฉบับที่ ';
+
   // --- Privacy (SCR-07 `ADR-0020` D11, Amendment 5 A5-D1/A5-D2) ---
   //
   // 🔴 This block is `D11` **with exactly two bullet lines removed**

@@ -23,6 +23,7 @@ import '../widgets/checkout_countdown_header.dart';
 import '../widgets/checkout_order_created_view.dart';
 import '../widgets/checkout_order_summary.dart';
 import '../widgets/checkout_reservation_lost_view.dart';
+import '../widgets/checkout_terms_acceptance.dart';
 
 /// `/checkout` (SCR-07 B1/B2/B4/B5). One page — address + shipping-note +
 /// order summary + privacy link + submit — no progress indicator
@@ -65,6 +66,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   final _district = TextEditingController();
   final _province = TextEditingController();
   final _postalCode = TextEditingController();
+  final _termsKey = GlobalKey();
+
+  // Held here, not in `CheckoutState`: like the address controllers it is
+  // the buyer's own input on this one visit, and it survives the push to
+  // `/terms` and back because this State does (the screen stays mounted
+  // under the pushed route). Starts unticked (`ADR-0038` D1).
+  bool _termsAccepted = false;
+  bool _termsAttempted = false;
 
   @override
   void dispose() {
@@ -79,7 +88,22 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   }
 
   void _onSubmit() {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final bool formValid = _formKey.currentState?.validate() ?? false;
+    if (!_termsAccepted) {
+      // The button stays live; the reason is shown under the checkbox and,
+      // if the address is fine, the page scrolls to it.
+      setState(() => _termsAttempted = true);
+      if (formValid) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final BuildContext? target = _termsKey.currentContext;
+          if (target != null && target.mounted) {
+            Scrollable.ensureVisible(target, alignment: 0.5);
+          }
+        });
+      }
+      return;
+    }
+    if (!formValid) return;
     final address = CheckoutAddressForm.read(
       recipientName: _recipientName,
       recipientPhone: _recipientPhone,
@@ -198,6 +222,15 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     invalidFields: invalidFields,
                     enabled: !isSubmitting,
                     onPrivacyTap: () => context.push(AppRoutes.privacyPath),
+                  ),
+                  const SizedBox(height: AppSpacing.xl),
+                  CheckoutTermsAcceptance(
+                    key: _termsKey,
+                    accepted: _termsAccepted,
+                    showRequiredError: _termsAttempted,
+                    enabled: !isSubmitting,
+                    onChanged: (bool v) => setState(() => _termsAccepted = v),
+                    onReadTerms: () => context.push(AppRoutes.termsPath),
                   ),
                   if (failure != null) ...[
                     const SizedBox(height: AppSpacing.lg),

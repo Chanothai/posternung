@@ -45,6 +45,7 @@ import 'package:posternung/features/poster/domain/repositories/poster_repository
 import 'package:posternung/features/poster/presentation/providers/poster_providers.dart';
 import 'package:posternung/features/poster/presentation/screens/poster_detail_screen.dart';
 import 'package:posternung/features/privacy/presentation/screens/privacy_screen.dart';
+import 'package:posternung/features/terms/presentation/screens/terms_screen.dart';
 import 'package:posternung/features/profile/presentation/screens/profile_screen.dart';
 
 import '../../support/checkout_flow_harness.dart';
@@ -674,6 +675,21 @@ void main() {
           session: const AsyncData<AuthUser?>(null),
         );
         expect(find.byType(PrivacyScreen), findsOneWidget);
+        expect(find.byType(LoginScreen), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '${AppRoutes.termsPath} is TermsScreen — public like /privacy, and a '
+      'separate page from it (SCR-08 AC-19, ADR-0038)',
+      (tester) async {
+        await pumpAt(
+          tester,
+          AppRoutes.termsPath,
+          session: const AsyncData<AuthUser?>(null),
+        );
+        expect(find.byType(TermsScreen), findsOneWidget);
+        expect(find.byType(PrivacyScreen), findsNothing);
         expect(find.byType(LoginScreen), findsNothing);
       },
     );

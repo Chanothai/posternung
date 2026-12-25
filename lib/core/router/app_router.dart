@@ -20,6 +20,7 @@ import '../../features/poster/presentation/screens/poster_detail_screen.dart';
 import '../../features/payment/presentation/screens/order_payment_screen.dart';
 import '../../features/privacy/presentation/screens/privacy_screen.dart';
 import '../../features/profile/presentation/screens/profile_screen.dart';
+import '../../features/terms/presentation/screens/terms_screen.dart';
 import 'app_routes.dart';
 import 'route_state_guard.dart';
 
@@ -162,6 +163,12 @@ final List<RouteBase> appRoutes = <RouteBase>[
     // route sits outside AuthGate.
     builder: (BuildContext context, GoRouterState state) =>
         const PrivacyScreen(),
+  ),
+  GoRoute(
+    path: AppRoutes.termsPath,
+    name: AppRoutes.termsName,
+    // Public, like `/privacy` — see AppRoutes.termsPath.
+    builder: (BuildContext context, GoRouterState state) => const TermsScreen(),
   ),
 ];
 

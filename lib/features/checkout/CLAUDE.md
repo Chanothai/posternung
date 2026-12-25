@@ -22,6 +22,7 @@ presentation/
     checkout_flow_provider.dart      # transient flow state (route doesn't hold it)
     reservation_countdown_provider.dart  # owns the Timer, split from CheckoutState
     checkout_view_model.dart         # CheckoutViewModel — the sealed CheckoutState
+                                      # (checkout_providers.dart also holds termsVersionProvider)
     reserve_listing_view_model.dart  # ReserveListingViewModel — idle/submitting/failed,
                                       # backs `poster/`'s "ซื้อเลย" button (SCR-07 B3)
   state/
@@ -34,6 +35,7 @@ presentation/
     checkout_countdown_header.dart   # pinned SliverPersistentHeader (AC-8)
     checkout_order_summary.dart      # AppSectionCard
     checkout_address_form.dart       # AppSectionCard; fields styled by AppTheme.inputDecorationTheme
+    checkout_terms_acceptance.dart   # AppSectionCard: Closed Beta badge + the ONLY checkbox + link to /terms (SCR-08 AC-19)
     checkout_order_created_view.dart # AppSectionCard, scrolls; "ไปชำระเงิน" (primary, pushes orderPayment by name + id, no extra) + "กลับหน้าแรก" (outlined)
     checkout_reservation_lost_view.dart
 ```
@@ -134,3 +136,19 @@ presentation/
   server-side for its 60 minutes and `ADR-0037` A5 hands the same
   reservation back on a repeat "ซื้อเลย". `CheckoutFlowObserver.didPop`
   already clears the flow; the screen does not clear it a second time.
+- 🔴 **Terms acceptance (SCR-08 slice T, `ADR-0038`).** `CheckoutScreen` holds the tick
+  (`_termsAccepted`, starts `false`) next to the address controllers — screen-local, like them, so
+  it survives the push to `/terms` and back. `_onSubmit` with the box unticked sends nothing and
+  shows `checkoutTermsRequiredError` under it (the button is **not** disabled: a grey button with
+  no reason is the failure to avoid). `POST /orders` carries `terms_version` from
+  `termsVersionProvider` → `kTermsVersion` (`features/terms/presentation/terms_content.dart`),
+  passed `CreateOrder` → repository → data source; **no acceptance time is sent** (the server
+  stamps it). 409 `TERMS_VERSION_MISMATCH` is deliberately *not* in `_reservationLostCodes`: the
+  reservation is still held, so it lands in `CheckoutFailed` with the form intact and the
+  backend's own sentence shown verbatim (`checkout_error_display.dart` keeps it out of the table;
+  the approved sentence is only a fallback when the envelope has no message).
+- **Exactly one `Checkbox` on this page**, and it is not in the address form. The privacy link
+  stays inside the address card and has no box (`ADR-0020` D2); the terms card is a separate card
+  below it. `checkout_screen_test.dart` ("F11 …") counts checkboxes closed-world.
+- **`CheckoutOrderSummary` rows wrap** (`_SummaryRow`: label `Expanded`, value `Flexible`): the old
+  bare `Row`s overflowed at 320dp with 2.0x text. `widgets/checkout_order_summary_test.dart`.

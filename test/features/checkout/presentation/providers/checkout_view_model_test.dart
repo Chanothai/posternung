@@ -145,6 +145,7 @@ void main() {
         () => repository.createOrder(
           reservationId: any(named: 'reservationId'),
           shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
         ),
       ).thenAnswer((_) => completer.future);
       final sub = container.listen(checkoutViewModelProvider, (_, _) {});
@@ -174,6 +175,7 @@ void main() {
         () => repository.createOrder(
           reservationId: 'r1',
           shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
         ),
       ).called(1);
     }
@@ -208,12 +210,79 @@ void main() {
   });
 
   group('submit()', () {
+    // ADR-0038 D3 — the version on the wire is whatever
+    // `termsVersionProvider` says, and nothing the view model owns.
+    // Overriding the provider with a value that exists nowhere else in the
+    // code base is what makes a literal typed into `submit()` fail here.
+    test(
+      'sends the version from termsVersionProvider to createOrder',
+      () async {
+        final custom = ProviderContainer(
+          overrides: [
+            checkoutRepositoryProvider.overrideWithValue(repository),
+            termsVersionProvider.overrideWithValue('zz-version-from-provider'),
+          ],
+        );
+        addTearDown(custom.dispose);
+        custom
+            .read(checkoutFlowProvider.notifier)
+            .start(container.read(checkoutFlowProvider)!);
+        addTearDown(custom.listen(checkoutViewModelProvider, (_, _) {}).close);
+        when(
+          () => repository.createOrder(
+            reservationId: any(named: 'reservationId'),
+            shippingAddress: any(named: 'shippingAddress'),
+            termsVersion: any(named: 'termsVersion'),
+          ),
+        ).thenAnswer((_) async => _order());
+
+        await custom.read(checkoutViewModelProvider.notifier).submit(_address);
+
+        verify(
+          () => repository.createOrder(
+            reservationId: 'r1',
+            shippingAddress: _address,
+            termsVersion: 'zz-version-from-provider',
+          ),
+        ).called(1);
+      },
+    );
+
+    test(
+      '409 TERMS_VERSION_MISMATCH → CheckoutFailed, not '
+      'CheckoutReservationLost (the reservation is still held, ADR-0038 D3)',
+      () async {
+        keepViewModelAlive();
+        when(
+          () => repository.createOrder(
+            reservationId: any(named: 'reservationId'),
+            shippingAddress: any(named: 'shippingAddress'),
+            termsVersion: any(named: 'termsVersion'),
+          ),
+        ).thenThrow(const OrderException(code: 'TERMS_VERSION_MISMATCH'));
+
+        await container
+            .read(checkoutViewModelProvider.notifier)
+            .submit(_address);
+
+        expect(
+          container.read(checkoutViewModelProvider),
+          isA<CheckoutFailed>().having(
+            (s) => s.exception.code,
+            'code',
+            'TERMS_VERSION_MISMATCH',
+          ),
+        );
+      },
+    );
+
     test('201 → CheckoutOrderCreated', () async {
       keepViewModelAlive();
       when(
         () => repository.createOrder(
           reservationId: any(named: 'reservationId'),
           shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
         ),
       ).thenAnswer((_) async => _order());
 
@@ -233,6 +302,7 @@ void main() {
           () => repository.createOrder(
             reservationId: any(named: 'reservationId'),
             shippingAddress: any(named: 'shippingAddress'),
+            termsVersion: any(named: 'termsVersion'),
           ),
         ).thenThrow(const OrderException(code: 'RESERVATION_NOT_ACTIVE'));
 
@@ -253,6 +323,7 @@ void main() {
         () => repository.createOrder(
           reservationId: any(named: 'reservationId'),
           shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
         ),
       ).thenThrow(const OrderException(code: 'RESERVATION_NOT_FOUND'));
 
@@ -270,6 +341,7 @@ void main() {
         () => repository.createOrder(
           reservationId: any(named: 'reservationId'),
           shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
         ),
       ).thenThrow(const OrderException(code: 'POSTER_NOT_AVAILABLE'));
 
@@ -289,6 +361,7 @@ void main() {
           () => repository.createOrder(
             reservationId: any(named: 'reservationId'),
             shippingAddress: any(named: 'shippingAddress'),
+            termsVersion: any(named: 'termsVersion'),
           ),
         ).thenThrow(const OrderException(code: 'VALIDATION_ERROR'));
 
@@ -309,6 +382,7 @@ void main() {
         () => repository.createOrder(
           reservationId: any(named: 'reservationId'),
           shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
         ),
       ).thenThrow(const OrderException(code: 'network_error'));
 
@@ -325,6 +399,7 @@ void main() {
           () => repository.createOrder(
             reservationId: any(named: 'reservationId'),
             shippingAddress: any(named: 'shippingAddress'),
+            termsVersion: any(named: 'termsVersion'),
           ),
         ).thenThrow(const OrderException(code: 'network_error'));
         await container
@@ -339,6 +414,7 @@ void main() {
           () => repository.createOrder(
             reservationId: any(named: 'reservationId'),
             shippingAddress: any(named: 'shippingAddress'),
+            termsVersion: any(named: 'termsVersion'),
           ),
         ).thenAnswer((_) async => _order());
         await container
@@ -386,6 +462,7 @@ void main() {
           () => repository.createOrder(
             reservationId: any(named: 'reservationId'),
             shippingAddress: any(named: 'shippingAddress'),
+            termsVersion: any(named: 'termsVersion'),
           ),
         ).thenAnswer((_) => Completer<Order>().future);
 
@@ -432,6 +509,7 @@ void main() {
         () => repository.createOrder(
           reservationId: any(named: 'reservationId'),
           shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
         ),
       ).thenAnswer((_) async => _order());
       await container.read(checkoutViewModelProvider.notifier).submit(_address);

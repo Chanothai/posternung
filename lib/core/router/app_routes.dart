@@ -118,6 +118,15 @@ abstract final class AppRoutes {
   static const String privacyPath = '/privacy';
   static const String privacyName = 'privacy';
 
+  /// SCR-08 slice T (`ADR-0038`) — the terms of sale. **Public**, same
+  /// reasoning as [privacyPath]: the text has to be readable at the point
+  /// the buyer is asked to accept it, and `BL-209`'s public web page must be
+  /// able to point at the same wording. It is a *different* page from
+  /// [privacyPath] on purpose — a notice with no consent box (`ADR-0020` D2)
+  /// versus terms that are accepted before an order.
+  static const String termsPath = '/terms';
+  static const String termsName = 'terms';
+
   /// Every path pattern above. Order is irrelevant; membership is not.
   static const List<String> allPaths = <String>[
     onboardingPath,
@@ -131,6 +140,7 @@ abstract final class AppRoutes {
     profilePath,
     checkoutPath,
     privacyPath,
+    termsPath,
   ];
 
   /// Every route name above, paired 1:1 with [allPaths].
@@ -146,5 +156,6 @@ abstract final class AppRoutes {
     profileName,
     checkoutName,
     privacyName,
+    termsName,
   ];
 }

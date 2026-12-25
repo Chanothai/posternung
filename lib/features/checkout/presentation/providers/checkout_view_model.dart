@@ -70,7 +70,11 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
     try {
       final order = await ref
           .read(createOrderProvider)
-          .call(reservationId: flow.reservation.id, shippingAddress: address);
+          .call(
+            reservationId: flow.reservation.id,
+            shippingAddress: address,
+            termsVersion: ref.read(termsVersionProvider),
+          );
       if (!ref.mounted) return;
       state = CheckoutOrderCreated(order);
     } on OrderException catch (e) {

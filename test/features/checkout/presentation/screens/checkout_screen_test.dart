@@ -19,6 +19,10 @@ import 'package:posternung/features/checkout/domain/repositories/checkout_reposi
 import 'package:posternung/features/checkout/presentation/providers/checkout_flow_provider.dart';
 import 'package:posternung/features/checkout/presentation/providers/checkout_providers.dart';
 import 'package:posternung/features/checkout/presentation/screens/checkout_screen.dart';
+import 'package:posternung/features/checkout/presentation/widgets/checkout_address_form.dart';
+import 'package:posternung/features/checkout/presentation/widgets/checkout_reservation_lost_view.dart';
+import 'package:posternung/features/checkout/presentation/widgets/checkout_terms_acceptance.dart';
+import 'package:posternung/features/terms/presentation/terms_content.dart';
 import 'package:posternung/features/poster/domain/entities/poster_detail.dart';
 import 'package:posternung/features/poster/domain/entities/poster_status.dart';
 
@@ -95,6 +99,7 @@ Widget _harness({
         path: AppRoutes.privacyPath,
         builder: (_, _) => const Text('PRIVACY_STUB'),
       ),
+      GoRoute(path: AppRoutes.termsPath, builder: (_, _) => const _TermsStub()),
       // Stand-in for the payment page: it shows the id it was given and
       // whether anything rode along in `extra` (nothing may — AC-18).
       GoRoute(
@@ -122,6 +127,25 @@ Widget _harness({
     // `ThemeData` default and the 422 highlight below (which points at the
     // theme's own `errorBorder`) would silently never paint.
     child: MaterialApp.router(theme: AppTheme.dark(), routerConfig: router),
+  );
+}
+
+/// Stand-in for `/terms` with a way back, so a test can leave the checkout
+/// form on screen, visit the terms route and return to the same State.
+class _TermsStub extends StatelessWidget {
+  const _TermsStub();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Column(
+      children: [
+        const Text('TERMS_STUB'),
+        TextButton(
+          onPressed: () => context.pop(),
+          child: const Text('BACK_FROM_TERMS'),
+        ),
+      ],
+    ),
   );
 }
 
@@ -190,7 +214,21 @@ void main() {
     repository = MockCheckoutRepository();
   });
 
-  Future<void> fillValidForm(WidgetTester tester) async {
+  final termsCheckbox = find.byType(Checkbox);
+
+  Future<void> acceptTerms(WidgetTester tester) async {
+    await Scrollable.ensureVisible(
+      tester.element(termsCheckbox),
+      alignment: 0.5,
+    );
+    await tester.pump();
+    await tester.tap(termsCheckbox);
+    await tester.pump();
+  }
+
+  /// Fills the seven fields and — unless [accept] is false — ticks the terms
+  /// box, which `POST /orders` now needs (ADR-0038 D1).
+  Future<void> fillValidForm(WidgetTester tester, {bool accept = true}) async {
     final fields = find.byType(TextFormField);
     await tester.enterText(fields.at(0), 'สมชาย ใจดี'); // recipient name
     await tester.enterText(fields.at(1), '0812345678'); // recipient phone
@@ -198,6 +236,7 @@ void main() {
     // sub_district (3), district (4) — left blank, optional
     await tester.enterText(fields.at(5), 'กรุงเทพมหานคร'); // province
     await tester.enterText(fields.at(6), '10110'); // postal code
+    if (accept) await acceptTerms(tester);
   }
 
   // Since SCR-07 B9 the submit button sits in the sticky bottom bar
@@ -240,9 +279,10 @@ void main() {
   });
 
   testWidgets(
-    'F11 — tapping the privacy link navigates to /privacy, and the address '
-    'form has no checkbox anywhere on it (no consent checkbox exists — the '
-    'link itself is the only privacy affordance)',
+    'F11 — tapping the privacy link navigates to /privacy, and the only '
+    'checkbox on the page is the terms one, outside the address form and '
+    'apart from the privacy link (ADR-0020 D2: the privacy notice has no '
+    'consent control — the link itself is its only affordance)',
     (tester) async {
       late GoRouter router;
       await tester.pumpWidget(
@@ -250,7 +290,31 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.byType(Checkbox), findsNothing);
+      // Closed world: exactly one checkbox on the whole screen, it belongs
+      // to the terms card, and neither the address form nor the privacy
+      // link has one.
+      expect(find.byType(Checkbox), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(CheckoutTermsAcceptance),
+          matching: find.byType(Checkbox),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(CheckoutAddressForm),
+          matching: find.byType(Checkbox),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(CheckoutTermsAcceptance),
+          matching: find.text('อ่านประกาศเกี่ยวกับความเป็นส่วนตัว'),
+        ),
+        findsNothing,
+      );
 
       // The link sits below the fold on the default 800x600 surface — it
       // has to be scrolled into the clear (see `scrollToCenter`), or the tap
@@ -286,6 +350,7 @@ void main() {
         () => repository.createOrder(
           reservationId: any(named: 'reservationId'),
           shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
         ),
       );
       expect(find.text('กรุณากรอกข้อมูลนี้ให้ครบ'), findsWidgets);
@@ -302,6 +367,7 @@ void main() {
         () => repository.createOrder(
           reservationId: any(named: 'reservationId'),
           shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
         ),
       ).thenAnswer(
         (_) async => Order(
@@ -456,10 +522,9 @@ void main() {
       testWidgets('both buttons and the sentences fit, nothing overflows', (
         tester,
       ) async {
-        // The form behind it (`CheckoutOrderSummary`) overflows at this
-        // size on its own — an older gap that is not this view's — so the
-        // order is placed at the default size and only THEN is the screen
-        // shrunk: what is measured is the order-created view alone.
+        // The order is placed at the default size and only THEN is the
+        // screen shrunk, so what is measured is the order-created view alone
+        // (the form has its own 320 x 2.0 test in the terms group below).
         await reachOrderCreated(tester);
         expect(find.text('บันทึกคำสั่งซื้อแล้ว'), findsOneWidget);
         tester.view.devicePixelRatio = 1;
@@ -484,6 +549,272 @@ void main() {
     });
   });
 
+  group('terms acceptance (SCR-08 AC-19 · ADR-0038)', () {
+    void stubCreateOrder() {
+      when(
+        () => repository.createOrder(
+          reservationId: any(named: 'reservationId'),
+          shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
+        ),
+      ).thenAnswer(
+        (_) async => Order(
+          id: 'o1',
+          orderNo: 'PN-260916-0001',
+          posterId: 'p1',
+          status: OrderStatus.awaitingPayment,
+          itemPrice: '450.00',
+          shippingFee: '0.00',
+          totalAmount: '450.00',
+          itemTitle: 'Blade Runner',
+          createdAt: DateTime.utc(2026, 9, 16),
+        ),
+      );
+    }
+
+    void verifyNeverCreated() => verifyNever(
+      () => repository.createOrder(
+        reservationId: any(named: 'reservationId'),
+        shippingAddress: any(named: 'shippingAddress'),
+        termsVersion: any(named: 'termsVersion'),
+      ),
+    );
+
+    bool ticked(WidgetTester tester) =>
+        tester.widget<Checkbox>(termsCheckbox).value ?? false;
+
+    testWidgets('starts UNticked, with the owner-approved label and the '
+        'Closed Beta badge in the same card as the box', (tester) async {
+      await tester.pumpWidget(_harness(repository: repository));
+      await tester.pump();
+
+      expect(ticked(tester), isFalse);
+      expect(find.text('ฉันอ่านและยอมรับเงื่อนไขการซื้อขาย'), findsOneWidget);
+      // The badge is *at the point of accepting*: a descendant of the very
+      // card that holds the checkbox, not just somewhere on the page.
+      final card = find.byType(CheckoutTermsAcceptance);
+      expect(
+        find.descendant(of: card, matching: find.text('ฉบับทดลอง Closed Beta')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: card, matching: find.byType(Checkbox)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.text(AppStrings.checkoutTermsLinkText),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('submitting without the tick sends nothing, tells the buyer '
+        'what to do, and leaves the button live', (tester) async {
+      stubCreateOrder();
+      await tester.pumpWidget(_harness(repository: repository));
+      await tester.pump();
+      await fillValidForm(tester, accept: false);
+
+      // No message before an attempt — the box is not nagging on arrival.
+      expect(find.text(AppStrings.checkoutTermsRequiredError), findsNothing);
+
+      await tapSubmit(tester);
+      await tester.pump();
+      await tester.pump();
+
+      verifyNeverCreated();
+      expect(find.text(AppStrings.checkoutTermsRequiredError), findsOneWidget);
+      // Not a silently greyed-out button.
+      final button = tester.widget<ElevatedButton>(
+        find.widgetWithText(ElevatedButton, 'ยืนยันคำสั่งซื้อ'),
+      );
+      expect(button.onPressed, isNotNull);
+    });
+
+    testWidgets('ticking after the message clears it, and the next submit '
+        'sends exactly the version in terms_content.dart', (tester) async {
+      stubCreateOrder();
+      await tester.pumpWidget(_harness(repository: repository));
+      await tester.pump();
+      await fillValidForm(tester, accept: false);
+      await tapSubmit(tester);
+      await tester.pump();
+      expect(find.text(AppStrings.checkoutTermsRequiredError), findsOneWidget);
+
+      await acceptTerms(tester);
+      expect(ticked(tester), isTrue);
+      expect(find.text(AppStrings.checkoutTermsRequiredError), findsNothing);
+
+      await tapSubmit(tester);
+      await tester.pump();
+      await tester.pump();
+
+      verify(
+        () => repository.createOrder(
+          reservationId: 'r1',
+          shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: kTermsVersion,
+        ),
+      ).called(1);
+    });
+
+    testWidgets('unticking again blocks the submit again', (tester) async {
+      stubCreateOrder();
+      await tester.pumpWidget(_harness(repository: repository));
+      await tester.pump();
+      await fillValidForm(tester);
+      await acceptTerms(tester); // second tap = untick
+      expect(ticked(tester), isFalse);
+
+      await tapSubmit(tester);
+      await tester.pump();
+
+      verifyNeverCreated();
+      expect(find.text(AppStrings.checkoutTermsRequiredError), findsOneWidget);
+    });
+
+    testWidgets('the form (all seven fields and the tick) survives a trip to '
+        '/terms and back', (tester) async {
+      late GoRouter router;
+      await tester.pumpWidget(
+        _harness(repository: repository, onRouter: (r) => router = r),
+      );
+      await tester.pump();
+      await fillValidForm(tester);
+
+      final link = find.text(AppStrings.checkoutTermsLinkText);
+      await scrollToCenter(tester, link);
+      await tester.tap(link);
+      await tester.pump();
+      await tester.pump();
+      expect(router.state.uri.toString(), AppRoutes.termsPath);
+      expect(find.text('TERMS_STUB'), findsOneWidget);
+
+      await tester.tap(find.text('BACK_FROM_TERMS'));
+      await tester.pump();
+      await tester.pump();
+      expect(router.state.uri.toString(), '/');
+
+      final texts = tester
+          .widgetList<TextFormField>(find.byType(TextFormField))
+          .map((f) => f.controller!.text)
+          .toList();
+      expect(texts, [
+        'สมชาย ใจดี',
+        '0812345678',
+        '123 ถนนสุขุมวิท',
+        '',
+        '',
+        'กรุงเทพมหานคร',
+        '10110',
+      ]);
+      expect(ticked(tester), isTrue);
+    });
+
+    testWidgets('409 TERMS_VERSION_MISMATCH shows the backend sentence '
+        'verbatim, keeps the form and the reservation, and is NOT told as an '
+        'expired reservation', (tester) async {
+      const backendSentence = 'ประโยคจาก backend ฉบับเงื่อนไขไม่ตรง';
+      when(
+        () => repository.createOrder(
+          reservationId: any(named: 'reservationId'),
+          shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
+        ),
+      ).thenThrow(
+        OrderException.fromEnvelope(
+          backendEnvelopeFixture(
+            code: 'TERMS_VERSION_MISMATCH',
+            message: backendSentence,
+            statusCode: 409,
+          ),
+        ),
+      );
+      late ProviderContainer container;
+      await tester.pumpWidget(_harness(repository: repository));
+      await tester.pump();
+      container = ProviderScope.containerOf(
+        tester.element(find.byType(CheckoutScreen)),
+      );
+      await fillValidForm(tester);
+      await tapSubmit(tester);
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text(backendSentence), findsOneWidget);
+      // Not the "reservation lost" branch of the other 409s.
+      expect(find.byType(CheckoutReservationLostView), findsNothing);
+      expect(find.text(AppStrings.checkoutReservationLostTitle), findsNothing);
+      expect(
+        find.text(AppStrings.checkoutErrorReservationExpired),
+        findsNothing,
+      );
+      expect(find.text(AppStrings.checkoutErrorReservationUsed), findsNothing);
+      // The form is still there with what was typed, ready to retry.
+      expect(find.byType(TextFormField), findsNWidgets(7));
+      expect(
+        tester
+            .widget<TextFormField>(find.byType(TextFormField).first)
+            .controller!
+            .text,
+        'สมชาย ใจดี',
+      );
+      expect(find.text('ยืนยันคำสั่งซื้อ'), findsOneWidget);
+      // The reservation is still the flow's.
+      expect(container.read(checkoutFlowProvider), isNotNull);
+    });
+
+    testWidgets('409 TERMS_VERSION_MISMATCH without a message falls back to '
+        'the approved sentence, not the generic server error', (tester) async {
+      when(
+        () => repository.createOrder(
+          reservationId: any(named: 'reservationId'),
+          shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
+        ),
+      ).thenThrow(const OrderException(code: 'TERMS_VERSION_MISMATCH'));
+      await tester.pumpWidget(_harness(repository: repository));
+      await tester.pump();
+      await fillValidForm(tester);
+      await tapSubmit(tester);
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        find.text('เงื่อนไขการซื้อขายมีการปรับปรุง กรุณาอัปเดตแอปก่อนสั่งซื้อ'),
+        findsOneWidget,
+      );
+      expect(find.text(AppStrings.authErrorServer), findsNothing);
+    });
+
+    testWidgets('320 wide at 2.0x text under the real theme: the whole page '
+        'including the terms card and its message lays out without '
+        'overflow', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+
+      await tester.pumpWidget(_harness(repository: repository));
+      await tester.pump();
+      await fillValidForm(tester, accept: false);
+      await tapSubmit(tester);
+      await tester.pump();
+      await tester.pump();
+      await scrollToCenter(tester, find.byType(CheckoutTermsAcceptance));
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(AppStrings.checkoutTermsRequiredError), findsOneWidget);
+      expect(find.text('ฉบับทดลอง Closed Beta'), findsOneWidget);
+      final rect = tester.getRect(find.byType(CheckoutTermsAcceptance));
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(320));
+    });
+  });
+
   group('CheckoutReservationLost', () {
     testWidgets('409 RESERVATION_NOT_ACTIVE with expired_at shows the '
         '"หมดเวลาแล้ว" message and a way back to the poster', (tester) async {
@@ -491,6 +822,7 @@ void main() {
         () => repository.createOrder(
           reservationId: any(named: 'reservationId'),
           shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
         ),
       ).thenThrow(
         OrderException.fromEnvelope(
@@ -525,6 +857,7 @@ void main() {
         () => repository.createOrder(
           reservationId: any(named: 'reservationId'),
           shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
         ),
       ).thenThrow(
         OrderException.fromEnvelope(
@@ -672,6 +1005,7 @@ void main() {
         () => repository.createOrder(
           reservationId: any(named: 'reservationId'),
           shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
         ),
       ).thenAnswer((_) {
         createOrderCalls++;
