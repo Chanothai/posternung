@@ -470,7 +470,7 @@ void main() {
       expect(find.text(AppStrings.ordersShippedProblemNote), findsOneWidget);
       expect(
         AppStrings.ordersShippedProblemNote,
-        'พบปัญหาเกี่ยวกับสินค้า ติดต่อ LINE @frameshine ภายใน 7 วันหลังจัดส่ง',
+        'พบปัญหาเกี่ยวกับสินค้า ติดต่อ LINE @frameshine ภายใน 7 วันหลังได้รับสินค้า',
       );
       expect(
         find.byTooltip(AppStrings.ordersCopyTrackingTooltip),
@@ -509,7 +509,7 @@ void main() {
       expect(find.text('จัดส่งเมื่อ 14 ธ.ค. 2569'), findsOneWidget);
       expect(
         find.text(
-          'พบปัญหาเกี่ยวกับสินค้า ติดต่อ LINE @frameshine ภายใน 7 วันหลังจัดส่ง',
+          'พบปัญหาเกี่ยวกับสินค้า ติดต่อ LINE @frameshine ภายใน 7 วันหลังได้รับสินค้า',
         ),
         findsOneWidget,
       );
@@ -744,7 +744,17 @@ void main() {
         // The DISPUTED label and the 7-day notice are text, not "แจ้งปัญหา"
         // / "ได้รับสินค้า" actions — and say neither.
         expect(find.textContaining('แจ้งปัญหา'), findsNothing);
-        expect(find.textContaining('ได้รับสินค้า'), findsNothing);
+        // The 7-day notice itself says "หลังได้รับสินค้า" (ADR-0038 A1-D3) — it is
+        // text, not an action; any OTHER text with the phrase is still caught.
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Text &&
+                (w.data ?? '').contains('ได้รับสินค้า') &&
+                w.data != AppStrings.ordersShippedProblemNote,
+          ),
+          findsNothing,
+        );
         expect(find.textContaining('ยืนยันการรับ'), findsNothing);
       }
     });

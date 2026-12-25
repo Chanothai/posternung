@@ -401,7 +401,7 @@ abstract final class AppStrings {
   static const String ordersPayByPrefix = 'โปรดชำระภายใน ';
   static const String ordersShippedProblemNote =
       'พบปัญหาเกี่ยวกับสินค้า ติดต่อ LINE $supportLineId '
-      'ภายใน 7 วันหลังจัดส่ง';
+      'ภายใน 7 วันหลังได้รับสินค้า';
 
   // --- Payment (SCR-08 · `ADR-0035` A12 · `ADR-0029` A3) ---
   // The six sentences below are the owner's approved wording

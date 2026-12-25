@@ -286,7 +286,17 @@ void main() {
 
     expect(find.byType(OrderCard), findsNWidgets(5));
     expect(find.textContaining('แจ้งปัญหา'), findsNothing);
-    expect(find.textContaining('ได้รับสินค้า'), findsNothing);
+    // The 7-day notice itself says "หลังได้รับสินค้า" (ADR-0038 A1-D3) — it is
+    // text, not an action; any OTHER text with the phrase is still caught.
+    expect(
+      find.byWidgetPredicate(
+        (w) =>
+            w is Text &&
+            (w.data ?? '').contains('ได้รับสินค้า') &&
+            w.data != AppStrings.ordersShippedProblemNote,
+      ),
+      findsNothing,
+    );
     expect(find.byType(FilledButton), findsNothing);
     expect(find.byType(OutlinedButton), findsNothing);
     expect(find.byType(TextButton), findsNothing);
