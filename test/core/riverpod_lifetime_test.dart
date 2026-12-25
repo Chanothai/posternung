@@ -55,7 +55,8 @@ const Map<String, String> _keepAliveAllowlist = {
       'OtpFlowObserver on pop (ADR-0018 Amendment 2)',
   'checkoutFlowProvider':
       'must outlive the poster screen so a late reserve response is '
-      'reconciled (ADR-0037 A5-D5); cleared by CheckoutFlowObserver on pop',
+      'reconciled (ADR-0037 A5-D5); cleared by CheckoutFlowObserver on pop and '
+      'on sign-out (A7-D3), so it carries no buyer data to the next user',
   'reservationCountdownProvider':
       'derived from checkoutFlowProvider; reads Duration.zero once that flow '
       'is cleared',

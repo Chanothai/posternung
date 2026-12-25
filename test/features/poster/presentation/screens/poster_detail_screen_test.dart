@@ -1648,14 +1648,17 @@ void main() {
                 ),
               ),
             ],
-            child: routedApp(
-              location: AppRoutes.posterDetail('p1'),
-              routes: appRoutes,
-              onRouter: (r) => router = r,
-            ),
+            // The REAL router: "is /checkout open" is answered by
+            // `CheckoutFlowObserver`, which only `routerProvider` installs
+            // (ADR-0037 A7-D1) — a hand-built router would never tell the
+            // flow that B's /checkout is open.
+            child: appWithRealRouter(onRouter: (r) => router = r),
           ),
         );
         await tester.pump();
+        router.go(AppRoutes.posterDetail('p1'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
         final ProviderContainer container = ProviderScope.containerOf(
           tester.element(find.byType(MaterialApp)),
           listen: false,
@@ -1709,6 +1712,158 @@ void main() {
         expect(find.text(AppStrings.checkoutSubmitButtonLabel), findsOneWidget);
       },
     );
+
+    // ADR-0037 A7 — on the REAL router (`appWithRealRouter`): whether
+    // `/checkout` is open is answered by `CheckoutFlowObserver`, which only
+    // `routerProvider` installs.
+    group('A7 — a flow whose /checkout is not open does not swallow the next '
+        '"ซื้อเลย"', () {
+      late Completer<Reservation> completerA;
+      late Completer<Reservation> completerB;
+      late GoRouter router;
+      late ProviderContainer container;
+
+      Reservation rsv(String id, String posterId) => Reservation(
+        id: id,
+        posterId: posterId,
+        createdAt: DateTime.utc(2026, 9, 16, 15, 30),
+        expiresAt: DateTime.utc(2026, 9, 16, 16, 30),
+      );
+
+      /// A tapped and in flight, buyer then navigated to B's screen.
+      Future<void> tapAThenLeaveForB(WidgetTester tester) async {
+        await useTallSurface(tester);
+        completerA = Completer<Reservation>();
+        completerB = Completer<Reservation>();
+        when(
+          () => repository.reserveListing('p1'),
+        ).thenAnswer((_) => completerA.future);
+        when(
+          () => repository.reserveListing('p2'),
+        ).thenAnswer((_) => completerB.future);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              posterDetailViewModelProvider.overrideWith2(
+                (posterId) => FakePosterDetailViewModel(
+                  posterId,
+                  detail: posterId == 'p1'
+                      ? _fullPoster()
+                      : _fullPoster(id: 'p2', title: 'Alien'),
+                ),
+              ),
+              checkoutRepositoryProvider.overrideWithValue(repository),
+              sessionProvider.overrideWithValue(
+                const AsyncData<AuthUser?>(
+                  AuthUser(uid: 'u1', email: 'a@b.co'),
+                ),
+              ),
+            ],
+            child: appWithRealRouter(onRouter: (r) => router = r),
+          ),
+        );
+        await tester.pump();
+        router.go(AppRoutes.posterDetail('p1'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        container = ProviderScope.containerOf(
+          tester.element(find.byType(MaterialApp)),
+          listen: false,
+        );
+        await tester.tap(buyNowButton());
+        await tester.pump();
+        router.go(AppRoutes.posterDetail('p2'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        expect(find.text('Alien'), findsWidgets);
+      }
+
+      testWidgets("A's answer arrives after the buyer left and nobody opened "
+          '/checkout: the next tap on B still reaches /checkout holding B '
+          '(it used to do nothing, silently). 🔴 mutation-locking: the '
+          'owner check back to "any other poster blocks" turns this red', (
+        tester,
+      ) async {
+        await tapAThenLeaveForB(tester);
+        completerA.complete(rsv('r-a', 'p1'));
+        await tester.pump();
+        await tester.pump();
+        // The orphan is there, and /checkout is not.
+        expect(container.read(checkoutFlowProvider)?.reservation.id, 'r-a');
+        expect(find.text(AppStrings.checkoutSubmitButtonLabel), findsNothing);
+
+        completerB.complete(rsv('r-b', 'p2'));
+        await tester.tap(buyNowButton());
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        expect(tester.takeException(), isNull);
+        expect(find.text(AppStrings.checkoutSubmitButtonLabel), findsOneWidget);
+        final CheckoutFlowState? flow = container.read(checkoutFlowProvider);
+        expect(flow!.reservation.id, 'r-b');
+        expect(flow.posterSnapshot.id, 'p2');
+        verify(() => repository.reserveListing('p2')).called(1);
+      });
+
+      testWidgets('B is on /checkout, the push-gap window is long over, THEN '
+          "A's answer lands: still B — it is the open /checkout (the "
+          "observer's didPush), not the gap guard, that protects it. "
+          '🔴 mutation-locking: dropping markCheckoutOpened() from '
+          'CheckoutFlowObserver.didPush turns this red', (tester) async {
+        await tapAThenLeaveForB(tester);
+        completerB.complete(rsv('r-b', 'p2'));
+        await tester.tap(buyNowButton());
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text(AppStrings.checkoutSubmitButtonLabel), findsOneWidget);
+
+        // The gap guard is a wall-clock Stopwatch: let it really run out.
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+        );
+        completerA.complete(rsv('r-a', 'p1'));
+        await tester.pump();
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        final CheckoutFlowState? flow = container.read(checkoutFlowProvider);
+        expect(flow!.reservation.id, 'r-b');
+        expect(flow.posterSnapshot.id, 'p2');
+      });
+
+      for (final aFirst in [true, false]) {
+        testWidgets('A and B answer in the same turn (${aFirst ? 'A' : 'B'} '
+            'first): B is on /checkout holding B either way — the gap '
+            'between writing the flow and pushing /checkout is guarded', (
+          tester,
+        ) async {
+          await tapAThenLeaveForB(tester);
+          await tester.tap(buyNowButton());
+          await tester.pump();
+          if (aFirst) {
+            completerA.complete(rsv('r-a', 'p1'));
+            completerB.complete(rsv('r-b', 'p2'));
+          } else {
+            completerB.complete(rsv('r-b', 'p2'));
+            completerA.complete(rsv('r-a', 'p1'));
+          }
+          await tester.pump();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+
+          expect(tester.takeException(), isNull);
+          expect(
+            find.text(AppStrings.checkoutSubmitButtonLabel),
+            findsOneWidget,
+          );
+          final CheckoutFlowState? flow = container.read(checkoutFlowProvider);
+          expect(flow!.reservation.id, 'r-b');
+          expect(flow.posterSnapshot.id, 'p2');
+        });
+      }
+    });
 
     testWidgets(
       'A5-D4 — 409 BUYER_HAS_LIVE_ORDER: the notice names the order number '

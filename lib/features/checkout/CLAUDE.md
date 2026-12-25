@@ -122,6 +122,15 @@ presentation/
   `PosterBuyNowButton` hides itself on that **code** only (never on
   `status`, AC-15).
   **B8 (device verification) is still out of this slice.**
+- 🔴 **Whose flow may be replaced (`ADR-0037` A7).** `CheckoutFlowNotifier.startIfOwnedBy`
+  drops another poster's reserve response **only while the current flow is in use**: its
+  `/checkout` is on the stack (`CheckoutFlowObserver.didPush` → `markCheckoutOpened`, pop/remove →
+  `markCheckoutClosed`, synchronously), or a mounted button has just written it and is about to
+  push (`navigating: ref.mounted`; a 1 s wall-clock `Stopwatch` bridges the microtask hop, no
+  `Timer`). A flow nobody opened is replaced — it used to swallow every later "ซื้อเลย" on another
+  poster. The flow is also cleared when the session goes signed-out (`build()` listens to
+  `sessionProvider`). Tests that need "B's /checkout is open" must use `appWithRealRouter`: only
+  `routerProvider` installs the observer.
 - **No style of its own (SCR-07 B9, B8-UI).** Colours, fonts, input and
   button looks come from `core/theme/app_theme.dart` + `AppColors`/
   `AppTextStyles`, sections from `core/widgets/app_section_card.dart`.

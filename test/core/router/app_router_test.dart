@@ -1705,6 +1705,26 @@ void main() {
         );
       });
 
+      testWidgets('F-5: a NEW flow written between the pop and the observer\'s '
+          'deferred clear survives — the clear is for the flow that left, not '
+          'for whatever is there a turn later', (tester) async {
+        final GoRouter router = await pumpOnCheckout(tester);
+        final CheckoutFlowState replacement = _checkoutFlow();
+
+        router.pop();
+        // Same turn as the pop, before the deferred clear runs.
+        container.read(checkoutFlowProvider.notifier).start(replacement);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+
+        expect(find.byType(CheckoutScreen), findsNothing);
+        expect(
+          container.read(checkoutFlowProvider),
+          same(replacement),
+          reason: 'the clear removed a flow that was not the one that left',
+        );
+      });
+
       testWidgets('a refresh does NOT end the flow', (tester) async {
         final GoRouter router = await pumpOnCheckout(tester);
 

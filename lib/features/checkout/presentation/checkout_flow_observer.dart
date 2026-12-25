@@ -24,6 +24,15 @@ class CheckoutFlowObserver extends NavigatorObserver {
   final Ref _ref;
   bool _disposed = false;
 
+  /// `/checkout` is now on the stack — from here on a reserve response for
+  /// another poster is dropped instead of replacing this flow (`ADR-0037`
+  /// A7-D1).
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (_disposed || route.settings.name != AppRoutes.checkoutName) return;
+    _ref.read(checkoutFlowProvider.notifier).markCheckoutOpened();
+  }
+
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
       _endFlowIfLeaving(route);
@@ -39,7 +48,11 @@ class CheckoutFlowObserver extends NavigatorObserver {
       _endFlowIfLeaving(route);
 
   void _endFlowIfLeaving(Route<dynamic> route) {
-    if (route.settings.name != AppRoutes.checkoutName) return;
+    if (_disposed || route.settings.name != AppRoutes.checkoutName) return;
+
+    // Synchronous, unlike the clear below: from this instant the flow is no
+    // longer in use, so another poster's response may replace it.
+    _ref.read(checkoutFlowProvider.notifier).markCheckoutClosed();
 
     // Deferred by one event-loop turn — writing to a provider mid-build
     // throws in Riverpod, and a `go()`-driven pop is reported from inside
