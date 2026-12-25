@@ -333,6 +333,34 @@ void main() {
       expectNoClaimAnywhere();
     });
 
+    testWidgets('L-9: a reload that fails AFTER the claim keeps the review '
+        'page and tells the buyer with the existing SnackBar', (tester) async {
+      var n = 0;
+      harness.answer(() {
+        if (++n == 1) return Future.value(orderPaymentFixture());
+        return Future.error(const OrderException(code: 'network_error'));
+      });
+      harness.claimAnswerWith(claimedFixture());
+      await pump(tester);
+      await tapClaim(tester);
+      await settleFrames(tester);
+      expect(find.byType(SnackBar), findsNothing);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settleFrames(tester);
+
+      expect(find.text(AppStrings.paymentReviewNotice), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.text(AppStrings.paymentErrorTitle),
+        ),
+        findsOneWidget,
+      );
+      expectNoAccountOnScreen();
+      expectNoClaimAnywhere();
+    });
+
     testWidgets('🔴 mutation (no reload on 409): 409 reloads and shows what '
         'the order really is', (tester) async {
       var reads = 0;

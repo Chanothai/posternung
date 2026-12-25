@@ -375,6 +375,17 @@ void main() {
       }
       expect(isPaymentClaimRateLimited(caught), isTrue);
       expect((caught as OrderException).code, 'PAYMENT_CLAIM_RATE_LIMITED');
+
+      // …and the same bare 429 on the GET is NOT the claim's code.
+      stubThrow(_dioError(429, data: '<html>slow down</html>'));
+      Object? onGet;
+      try {
+        await dataSource.getOrderPayment(_orderId);
+      } catch (e) {
+        onGet = e;
+      }
+      expect((onGet as OrderException).code, 'unknown_error');
+      expect(isPaymentClaimRateLimited(onGet), isFalse);
     });
 
     test('🔴 AC-8: a `details` row echoing the account never reaches the '

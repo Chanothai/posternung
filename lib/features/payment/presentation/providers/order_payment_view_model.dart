@@ -95,6 +95,23 @@ class OrderPaymentViewModel extends AsyncNotifier<OrderPaymentSnapshot> {
     state = next;
   }
 
+  // L-9: once the claim got its 200 an error never replaces the page (the
+  // order is under review and stays so). But a reload that fails *after* that —
+  // the newest request, so nobody else will answer for it — must not vanish:
+  // it is let through as an error stacked on the answer already shown, which
+  // keeps the page and lets the screen say the reload failed. "Not found" and
+  // "no account" are answers about the order, not about the reload, so they
+  // stay dropped.
+  bool _isFailedReloadAfterClaim(
+    int mine,
+    AsyncValue<OrderPaymentSnapshot> a,
+  ) =>
+      a.hasError &&
+      _claimAnswered &&
+      mine >= _shown &&
+      !isOrderNotFound(a.error) &&
+      !isPaymentDestinationNotConfigured(a.error);
+
   // A dropped answer ends its own "loading" if nothing else is coming.
   void _unstick() {
     final settled = _settled;
@@ -162,7 +179,7 @@ class OrderPaymentViewModel extends AsyncNotifier<OrderPaymentSnapshot> {
     // autoDispose: the buyer may have left while this was in flight.
     if (!ref.mounted) return;
     _inFlight--;
-    if (_admit(mine, next)) {
+    if (_admit(mine, next) || _isFailedReloadAfterClaim(mine, next)) {
       _settle(next);
     } else {
       _unstick();
@@ -180,7 +197,7 @@ class OrderPaymentViewModel extends AsyncNotifier<OrderPaymentSnapshot> {
     final next = await AsyncValue.guard(_fetch);
     if (!ref.mounted) return; // see [refresh]
     _inFlight--;
-    if (_admit(mine, next)) {
+    if (_admit(mine, next) || _isFailedReloadAfterClaim(mine, next)) {
       _settle(next);
     } else {
       _unstick();

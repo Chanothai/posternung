@@ -445,8 +445,9 @@ void main() {
         },
       );
 
-      test('rule 1: after the claim a later FAILED GET is dropped too, and the '
-          'page goes back to what it showed', () async {
+      test('L-9: after the claim a later FAILED reload does not replace the '
+          'page, but it is not swallowed either — it stacks on the answer '
+          'shown', () async {
         firstThenPending();
         harness.claimAnswerWith(claimedFixture());
         await start();
@@ -454,6 +455,22 @@ void main() {
 
         final reload = vm.refresh();
         gets[0].completeError(const OrderException(code: 'network_error'));
+        await reload;
+
+        expect(shown(), OrderStatus.paymentReview);
+        expect(sub.read().hasError, isTrue);
+        expect(sub.read().isLoading, isFalse);
+      });
+
+      test('L-9: but a "not found" after the claim stays dropped — it says '
+          'nothing about the reload', () async {
+        firstThenPending();
+        harness.claimAnswerWith(claimedFixture());
+        await start();
+        await vm.claim();
+
+        final reload = vm.refresh();
+        gets[0].completeError(const OrderException(code: 'ORDER_NOT_FOUND'));
         await reload;
 
         expect(shown(), OrderStatus.paymentReview);
@@ -530,6 +547,63 @@ void main() {
 
         expect(shown(), OrderStatus.paymentReview);
         expect(sub.read().isLoading, isFalse);
+      });
+
+      // L-8 — a status this build does not know has no rank (`_rank` → null),
+      // so it can neither beat nor lose to a known one on status: the order
+      // the requests were sent in decides, and it never raises the bar.
+      OrderPayment unknownStatus() => orderPaymentFixture(
+        status: null,
+        bankTransfer: null,
+        orderNo: 'PN-UNKNOWN',
+      );
+      String? shownOrderNo() => sub.read().value?.payment.orderNo;
+
+      test('L-8: an unknown status from the NEWEST request is shown, even '
+          'after "under review" (order of sending decides)', () async {
+        firstThenPending();
+        harness.claimAnswerWith(claimedFixture());
+        await start();
+        await vm.claim();
+        expect(shown(), OrderStatus.paymentReview);
+
+        final reload = vm.refresh();
+        gets[0].complete(unknownStatus());
+        await reload;
+
+        expect(shownOrderNo(), 'PN-UNKNOWN');
+        expect(sub.read().isLoading, isFalse);
+      });
+
+      test('L-8: an unknown status from an OLDER request that lands after a '
+          'newer answer is dropped', () async {
+        firstThenPending();
+        await start();
+        final older = vm.refresh();
+        final newer = vm.refresh();
+        gets[1].complete(claimedFixture());
+        await newer;
+        gets[0].complete(unknownStatus());
+        await older;
+
+        expect(shown(), OrderStatus.paymentReview);
+        expect(shownOrderNo(), isNot('PN-UNKNOWN'));
+        expect(sub.read().isLoading, isFalse);
+      });
+
+      test('L-8: an unknown status already shown does not stop a NEWER '
+          'known answer from replacing it', () async {
+        firstThenPending();
+        await start();
+        final older = vm.refresh();
+        final newer = vm.refresh();
+        gets[0].complete(unknownStatus());
+        await older;
+        expect(shownOrderNo(), 'PN-UNKNOWN');
+        gets[1].complete(claimedFixture());
+        await newer;
+
+        expect(shown(), OrderStatus.paymentReview);
       });
 
       test('rule 3: a dropped answer of the LAST request in flight ends the '

@@ -1137,22 +1137,29 @@ void main() {
       await tester.pump();
 
       final form = find.byType(CheckoutAddressForm);
-      for (final type in <Type>[
-        Checkbox,
-        CheckboxListTile,
-        Switch,
-        SwitchListTile,
-        Radio,
-        RadioListTile,
+      // `find.byType(Radio)` matches only `Radio<dynamic>` exactly, so a
+      // `Radio<String>` slips past it; a predicate with `is` catches every
+      // type argument (and `RadioListTile<T>` builds a `Radio<T>`).
+      final anyRadio = find.byWidgetPredicate((Widget w) => w is Radio);
+      final anyRadioTile = find.byWidgetPredicate(
+        (Widget w) => w is RadioListTile,
+      );
+      for (final (String name, Finder finder) in <(String, Finder)>[
+        ('Checkbox', find.byType(Checkbox)),
+        ('CheckboxListTile', find.byType(CheckboxListTile)),
+        ('Switch', find.byType(Switch)),
+        ('SwitchListTile', find.byType(SwitchListTile)),
+        ('Radio<T>', anyRadio),
+        ('RadioListTile<T>', anyRadioTile),
       ]) {
         expect(
-          find.descendant(of: form, matching: find.byType(type)),
+          find.descendant(of: form, matching: finder),
           findsNothing,
-          reason: '$type inside the address form',
+          reason: '$name inside the address form',
         );
       }
       expect(find.byType(Switch), findsNothing);
-      expect(find.byType(Radio), findsNothing);
+      expect(anyRadio, findsNothing);
     });
   });
 

@@ -133,6 +133,10 @@ void main() {
     final before = ordersLoads();
 
     await submit();
+    // An `invalidate` is picked up on the next turn of the event loop; give
+    // it the chance to reload before saying it did not.
+    await Future<void>.delayed(Duration.zero);
+    await container.read(ordersViewModelProvider.future);
 
     final state = claim.read();
     expect(state, isA<PaymentClaimFailed>());
@@ -267,6 +271,77 @@ void main() {
     expect(harness.claimCalls, 1);
     expect(ordersCalls, before + 1);
   });
+
+  testWidgets(
+    '🔴 L-6 leaving the page right after pressing, a 429 is still read as '
+    'a 429 (the payment view model\'s own keepAlive): the orders tab is left '
+    'alone',
+    (tester) async {
+      final answer = Completer<OrderPayment>();
+      harness.claimAnswer(() => answer.future);
+      final mounted = ValueNotifier<bool>(true);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            paymentRepositoryProvider.overrideWithValue(harness.repository),
+            paymentStopwatchFactoryProvider.overrideWithValue(
+              () => ManualStopwatch(),
+            ),
+            ordersRepositoryProvider.overrideWithValue(orders),
+          ],
+          child: Column(
+            children: [
+              // The orders tab stays mounted underneath.
+              Consumer(
+                builder: (context, ref, _) {
+                  ref.watch(ordersViewModelProvider);
+                  return const SizedBox();
+                },
+              ),
+              ValueListenableBuilder<bool>(
+                valueListenable: mounted,
+                builder: (context, on, _) => on
+                    ? Consumer(
+                        builder: (context, ref, _) {
+                          ref.watch(orderPaymentViewModelProvider('o1'));
+                          ref.watch(orderPaymentClaimViewModelProvider('o1'));
+                          return const SizedBox();
+                        },
+                      )
+                    : const SizedBox(),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(Column)),
+      );
+      final before = ordersCalls;
+
+      final pressing = container
+          .read(orderPaymentClaimViewModelProvider('o1').notifier)
+          .submit();
+      mounted.value = false; // the buyer leaves
+      await tester.pump();
+      await tester.pump();
+      answer.completeError(
+        const OrderException(code: 'PAYMENT_CLAIM_RATE_LIMITED'),
+      );
+      await pressing;
+      await tester.pump();
+      await tester.pump();
+
+      expect(harness.claimCalls, 1);
+      expect(
+        ordersCalls,
+        before,
+        reason: 'a 429 changed nothing; the orders tab was reloaded anyway',
+      );
+    },
+  );
 
   // M-1 — `keepAlive` is a promise to let go. Both providers hold one while a
   // claim is out; if either is not released the page's state (and the bank

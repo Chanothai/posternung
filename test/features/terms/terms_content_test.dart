@@ -107,7 +107,8 @@ String termsDigest(List<TermsSection> sections) =>
 
 /// Whitespace and zero-width characters removed — what is left of a heading or
 /// paragraph that "looks empty".
-String _visible(String s) => s.replaceAll(RegExp(r'[\s​-‍⁠﻿]'), '');
+String _visible(String s) =>
+    s.replaceAll(RegExp(r'[\s\u200b-\u200d\u2060\ufeff]'), '');
 
 /// What is wrong with [sections] as the text of [version]. Empty = nothing.
 /// A plain function so the guard itself is proved on fixtures below.
@@ -249,10 +250,10 @@ void main() {
       for (final bad in <List<TermsSection>>[
         const [],
         const [
-          TermsSection(heading: ' ​ ', body: ['ข้อความ']),
+          TermsSection(heading: ' \u200b ', body: ['ข้อความ']),
         ],
         const [
-          TermsSection(heading: 'หัวข้อ', body: ['​﻿ ⁠']),
+          TermsSection(heading: 'หัวข้อ', body: ['\u200b\ufeff \u2060']),
         ],
         const [TermsSection(heading: 'หัวข้อ', body: [])],
       ]) {

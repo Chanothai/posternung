@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:posternung/core/error/catalog_exception.dart';
+import 'package:posternung/core/error/order_exception.dart';
 import 'package:posternung/core/router/app_navigation.dart';
 import 'package:posternung/core/router/app_router.dart';
 import 'package:posternung/core/router/app_routes.dart';
@@ -577,6 +578,67 @@ void main() {
         expect(find.byType(OrdersScreen), findsOneWidget);
         expect(router.state.uri.toString(), AppRoutes.ordersPath);
         expect(find.byType(HomeScreen), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'L-10: a claim that fails on the network reloads the orders tab '
+      'underneath; when THAT reload fails too, its SnackBar does not land '
+      'on the payment page',
+      (tester) async {
+        var listCalls = 0;
+        when(
+          () => ordersRepository.listMyOrders(
+            limit: any(named: 'limit'),
+            offset: any(named: 'offset'),
+          ),
+        ).thenAnswer((_) async {
+          if (++listCalls == 1) {
+            return PaginatedOrders(
+              items: [orderSummaryFixture(id: uuid)],
+              total: 1,
+              limit: 100,
+              offset: 0,
+            );
+          }
+          throw const OrderException(code: 'network_error');
+        });
+        when(
+          () => paymentRepository.getOrderPayment(any()),
+        ).thenAnswer((_) async => orderPaymentFixture());
+        when(() => paymentRepository.claimOrderPayment(any())).thenAnswer(
+          (_) async => throw const OrderException(code: 'network_error'),
+        );
+        final GoRouter router = await pumpAt(
+          tester,
+          AppRoutes.ordersPath,
+          session: const AsyncData<AuthUser?>(
+            AuthUser(uid: 'u1', email: 'a@b.co'),
+          ),
+          settle: false,
+        );
+        await tester.pump();
+        await tester.pump();
+        await tester.tap(find.text(AppStrings.paymentEntryCta));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        expect(find.byType(OrderPaymentScreen), findsOneWidget);
+        expect(router.state.uri.toString(), AppRoutes.orderPayment(uuid));
+
+        final Finder claim = find.text(AppStrings.paymentClaimCta);
+        await tester.ensureVisible(claim);
+        await tester.pump();
+        await tester.tap(claim);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+
+        expect(listCalls, 2, reason: 'the orders tab was not reloaded');
+        expect(find.text(AppStrings.paymentClaimFailed), findsOneWidget);
+        expect(
+          find.text(AppStrings.ordersErrorTitle),
+          findsNothing,
+          reason: 'the list underneath spoke over the payment page',
+        );
       },
     );
 

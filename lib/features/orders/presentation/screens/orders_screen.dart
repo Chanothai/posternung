@@ -26,9 +26,15 @@ class OrdersScreen extends ConsumerWidget {
     final orders = ref.watch(ordersViewModelProvider);
 
     // A refresh that failed while orders are on screen: keep the list and
-    // say so on the side, instead of swapping it for the error page.
+    // say so on the side, instead of swapping it for the error page. Only
+    // while this tab is the page in front: a claim on the payment page above
+    // reloads this list too, and the one `ScaffoldMessenger` would put the
+    // note on that page (SCR-08 L-10).
     ref.listen(ordersViewModelProvider, (_, next) {
-      if (next.hasValue && next.hasError && !next.isLoading) {
+      if (next.hasValue &&
+          next.hasError &&
+          !next.isLoading &&
+          (ModalRoute.of(context)?.isCurrent ?? true)) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(

@@ -4,8 +4,9 @@ SCR-08 slice T (`ADR-0038`) — the terms of sale the buyer accepts on `/checkou
 
 ```
 presentation/
-  terms_content.dart       # kTermsVersion + kTermsSections — text and version, one file
-  screens/terms_screen.dart  # TermsScreen · TermsBetaBadge (also used beside the checkbox)
+  terms_content.dart       # kTermsVersion + kTermsSections + kTermsDocument — text and version, one file
+  providers/terms_providers.dart  # termsDocumentProvider — the one document `/terms` and `terms_version` read
+  screens/terms_screen.dart  # TermsScreen (const, no arguments) · TermsBetaBadge (also used beside the checkbox)
 ```
 
 ## Things worth knowing before touching this feature
@@ -39,5 +40,5 @@ presentation/
   "route wiring"). The version literal is spelled only in `terms_content.dart` (a source scan
   enforces it).
 - The "ฉบับทดลอง Closed Beta" badge is part of the rendered page and of the checkout card
-  (`AC-19`) — not a comment. Page tests render a **fixture** passed to `TermsScreen`'s
-  constructor, never the real constant.
+  (`AC-19`) — not a comment. Page tests render a **fixture** by overriding
+  `termsDocumentProvider` (`TermsScreen` takes no constructor argument), never the real constant.
