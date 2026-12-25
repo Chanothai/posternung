@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:posternung/core/router/app_router.dart';
 import 'package:posternung/core/router/app_routes.dart';
 import 'package:posternung/core/strings/app_strings.dart';
 import 'package:posternung/core/theme/app_theme.dart';
 import 'package:posternung/features/terms/presentation/screens/terms_screen.dart';
+import 'package:posternung/features/terms/presentation/providers/terms_providers.dart';
 import 'package:posternung/features/terms/presentation/terms_content.dart';
 
 // Fixture text for the page tests ONLY. It is not the terms of sale and must
@@ -17,27 +20,27 @@ const List<TermsSection> _fixture = <TermsSection>[
   TermsSection(heading: 'FIXTURE-HEAD-2', body: ['FIXTURE-BODY-2']),
 ];
 
+/// The **real** route table (`appRoutes`), not a stand-in route that builds
+/// `TermsScreen` itself — so what is checked is what the app does when
+/// `/terms` is opened. The document comes from `termsDocumentProvider`, the
+/// provider `termsVersionProvider` (the order's `terms_version`) also reads.
 Widget _harness({
-  String version = 'fixture-v7',
-  List<TermsSection> sections = _fixture,
+  TermsDocument document = const TermsDocument(
+    version: 'fixture-v7',
+    sections: _fixture,
+  ),
   bool useDefaults = false,
-}) => MaterialApp.router(
-  // The real theme, as `main.dart` installs it.
-  theme: AppTheme.dark(),
-  routerConfig: GoRouter(
-    initialLocation: AppRoutes.termsPath,
-    routes: [
-      GoRoute(
-        path: AppRoutes.termsPath,
-        builder: (_, _) => useDefaults
-            ? const TermsScreen()
-            : TermsScreen(version: version, sections: sections),
-      ),
-      GoRoute(
-        path: AppRoutes.homePath,
-        builder: (_, _) => const Text('HOME_STUB'),
-      ),
-    ],
+}) => ProviderScope(
+  overrides: [
+    if (!useDefaults) termsDocumentProvider.overrideWithValue(document),
+  ],
+  child: MaterialApp.router(
+    // The real theme, as `main.dart` installs it.
+    theme: AppTheme.dark(),
+    routerConfig: GoRouter(
+      initialLocation: AppRoutes.termsPath,
+      routes: [...appRoutes],
+    ),
   ),
 );
 
@@ -102,7 +105,11 @@ void main() {
 
   testWidgets('an empty body still shows the badge and version (the page '
       'does not invent text to fill it)', (tester) async {
-    await tester.pumpWidget(_harness(sections: const []));
+    await tester.pumpWidget(
+      _harness(
+        document: const TermsDocument(version: 'fixture-v7', sections: []),
+      ),
+    );
     await tester.pump();
 
     expect(find.text('ฉบับทดลอง Closed Beta'), findsOneWidget);
@@ -132,7 +139,28 @@ void main() {
 
   testWidgets('opened as the first route (nothing to pop), back goes home '
       'instead of throwing', (tester) async {
-    await tester.pumpWidget(_harness());
+    // The real home route needs the whole auth stack; a stub home is enough
+    // to see where back goes.
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp.router(
+          theme: AppTheme.dark(),
+          routerConfig: GoRouter(
+            initialLocation: AppRoutes.termsPath,
+            routes: [
+              GoRoute(
+                path: AppRoutes.termsPath,
+                builder: (_, _) => const TermsScreen(),
+              ),
+              GoRoute(
+                path: AppRoutes.homePath,
+                builder: (_, _) => const Text('HOME_STUB'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
     await tester.pump();
 
     await tester.tap(find.byIcon(Icons.arrow_back));
@@ -140,5 +168,46 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('HOME_STUB'), findsOneWidget);
+  });
+
+  testWidgets('text contrast guideline holds on the real /terms route, badge '
+      'included (textPrimary on the soft red wash, not red text)', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(_harness());
+    await tester.pump();
+
+    await expectLater(tester, meetsGuideline(textContrastGuideline));
+    handle.dispose();
+  });
+
+  testWidgets('route wiring: the version and every heading and paragraph on '
+      '/terms are the ones in termsDocumentProvider — nothing is taken from '
+      'constants or constructor arguments', (tester) async {
+    const other = TermsDocument(
+      version: 'other-v9',
+      sections: [
+        TermsSection(heading: 'OTHER-H', body: ['OTHER-P1', 'OTHER-P2']),
+      ],
+    );
+    await tester.pumpWidget(_harness(document: other));
+    await tester.pump();
+
+    expect(find.text('ฉบับที่ other-v9'), findsOneWidget);
+    for (final t in ['OTHER-H', 'OTHER-P1', 'OTHER-P2']) {
+      expect(find.text(t), findsOneWidget, reason: t);
+    }
+    expect(find.text('FIXTURE-HEAD-1'), findsNothing);
+    expect(find.text('ฉบับที่ $kTermsVersion'), findsNothing);
+  });
+
+  test('the provider default is the shipped version with the shipped text — '
+      'the same objects terms_content.dart declares', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final doc = container.read(termsDocumentProvider);
+    expect(doc.version, kTermsVersion);
+    expect(identical(doc.sections, kTermsSections), isTrue);
   });
 }

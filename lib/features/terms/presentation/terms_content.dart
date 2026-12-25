@@ -32,3 +32,19 @@ class TermsSection {
 
 /// The terms text, in reading order. Empty until the owner supplies it.
 const List<TermsSection> kTermsSections = <TermsSection>[];
+
+/// A version and the text it names, held together so nothing can show one and
+/// send the other: `/terms`, the checkout card and `POST /orders` all read the
+/// **same** value through `termsDocumentProvider`.
+class TermsDocument {
+  const TermsDocument({required this.version, required this.sections});
+
+  final String version;
+  final List<TermsSection> sections;
+}
+
+/// What the app ships: [kTermsVersion] with [kTermsSections].
+const TermsDocument kTermsDocument = TermsDocument(
+  version: kTermsVersion,
+  sections: kTermsSections,
+);

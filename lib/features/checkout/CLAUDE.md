@@ -136,17 +136,18 @@ presentation/
   server-side for its 60 minutes and `ADR-0037` A5 hands the same
   reservation back on a repeat "ซื้อเลย". `CheckoutFlowObserver.didPop`
   already clears the flow; the screen does not clear it a second time.
-- 🔴 **Terms acceptance (SCR-08 slice T, `ADR-0038`).** `CheckoutScreen` holds the tick
-  (`_termsAccepted`, starts `false`) next to the address controllers — screen-local, like them, so
-  it survives the push to `/terms` and back. `_onSubmit` with the box unticked sends nothing and
-  shows `checkoutTermsRequiredError` under it (the button is **not** disabled: a grey button with
-  no reason is the failure to avoid). `POST /orders` carries `terms_version` from
-  `termsVersionProvider` → `kTermsVersion` (`features/terms/presentation/terms_content.dart`),
-  passed `CreateOrder` → repository → data source; **no acceptance time is sent** (the server
-  stamps it). 409 `TERMS_VERSION_MISMATCH` is deliberately *not* in `_reservationLostCodes`: the
-  reservation is still held, so it lands in `CheckoutFailed` with the form intact and the
-  backend's own sentence shown verbatim (`checkout_error_display.dart` keeps it out of the table;
-  the approved sentence is only a fallback when the envelope has no message).
+- 🔴 **Terms acceptance (SCR-08 slice T, `ADR-0038`).** The tick (`_termsAccepted`, starts
+  `false`) lives in `CheckoutScreen`'s State next to the address controllers, so it survives the
+  push to `/terms` and back. `_onSubmit` unticked sends nothing and shows
+  `checkoutTermsRequiredError` (live region, scrolled into view) — the button is **not**
+  disabled. `terms_version` comes from `termsVersionProvider` and is passed
+  `CreateOrder` → repository → data source; no acceptance time is sent. 409
+  `TERMS_VERSION_MISMATCH` is not in `_reservationLostCodes`: `CheckoutFailed`, form intact, the
+  backend's sentence shown verbatim. **Where the text, its version and its digest live, and how
+  to add the owner's text: `lib/features/terms/CLAUDE.md`** — not repeated here.
+- `CheckoutViewModel.submit()` ignores a call while `CheckoutSubmitting` (two taps in a frame
+  would otherwise send two requests and the second's 409 could show "reservation lost" over a
+  created order).
 - **Exactly one `Checkbox` on this page**, and it is not in the address form. The privacy link
   stays inside the address card and has no box (`ADR-0020` D2); the terms card is a separate card
   below it. `checkout_screen_test.dart` ("F11 …") counts checkboxes closed-world.

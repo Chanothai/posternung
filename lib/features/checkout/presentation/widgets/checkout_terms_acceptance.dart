@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/design_system/app_radius.dart';
 import '../../../../core/design_system/app_spacing.dart';
 import '../../../../core/strings/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -82,21 +83,45 @@ class CheckoutTermsAcceptance extends StatelessWidget {
           if (showRequiredError && !accepted)
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: Text(
-                AppStrings.checkoutTermsRequiredError,
-                style: AppTextStyles.cardSubtitle.copyWith(
-                  color: AppColors.accentRed,
+              // `liveRegion`: a screen reader announces the reason when it
+              // appears, instead of the buyer finding a button that "did
+              // nothing". Same look as checkout's `_FailureBanner`
+              // (`textPrimary` on `accentRedSoft`); red text on the wash is
+              // 2.38:1.
+              child: Semantics(
+                liveRegion: true,
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  decoration: BoxDecoration(
+                    color: AppColors.accentRedSoft,
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    border: Border.all(color: AppColors.accentRed),
+                  ),
+                  child: Text(
+                    AppStrings.checkoutTermsRequiredError,
+                    style: AppTextStyles.cardSubtitle.copyWith(
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
                 ),
               ),
             ),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onReadTerms,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-              child: Text(
-                AppStrings.checkoutTermsLinkText,
-                style: AppTextStyles.linkBold,
+          // A link in semantics terms, and a 48dp-high target.
+          Semantics(
+            link: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onReadTerms,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    AppStrings.checkoutTermsLinkText,
+                    style: AppTextStyles.linkBold,
+                  ),
+                ),
               ),
             ),
           ),

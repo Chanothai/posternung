@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show CheckedState;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:posternung/core/error/order_exception.dart';
+import 'package:posternung/core/router/app_router.dart';
+import 'package:posternung/features/terms/presentation/providers/terms_providers.dart';
 import 'package:posternung/core/router/app_routes.dart';
 import 'package:posternung/core/strings/app_strings.dart';
 import 'package:posternung/core/theme/app_colors.dart';
@@ -22,6 +25,7 @@ import 'package:posternung/features/checkout/presentation/screens/checkout_scree
 import 'package:posternung/features/checkout/presentation/widgets/checkout_address_form.dart';
 import 'package:posternung/features/checkout/presentation/widgets/checkout_reservation_lost_view.dart';
 import 'package:posternung/features/checkout/presentation/widgets/checkout_terms_acceptance.dart';
+import 'package:posternung/features/terms/presentation/screens/terms_screen.dart';
 import 'package:posternung/features/terms/presentation/terms_content.dart';
 import 'package:posternung/features/poster/domain/entities/poster_detail.dart';
 import 'package:posternung/features/poster/domain/entities/poster_status.dart';
@@ -60,6 +64,18 @@ PosterDetail _poster() => PosterDetail(
   restorationNote: null,
 );
 
+Order _createdOrder() => Order(
+  id: 'o1',
+  orderNo: 'PN-260916-0001',
+  posterId: 'p1',
+  status: OrderStatus.awaitingPayment,
+  itemPrice: '450.00',
+  shippingFee: '0.00',
+  totalAmount: '450.00',
+  itemTitle: 'Blade Runner',
+  createdAt: DateTime.utc(2026, 9, 16),
+);
+
 CheckoutFlowState _flow({Duration span = const Duration(minutes: 30)}) {
   final createdAt = DateTime.utc(2026, 9, 16, 15, 30);
   return CheckoutFlowState(
@@ -83,6 +99,8 @@ Widget _harness({
   required CheckoutRepository repository,
   CheckoutFlowState? flow,
   void Function(GoRouter router)? onRouter,
+  TermsDocument? termsDocument,
+  bool realTermsRoute = false,
 }) {
   final router = GoRouter(
     initialLocation: '/',
@@ -99,7 +117,17 @@ Widget _harness({
         path: AppRoutes.privacyPath,
         builder: (_, _) => const Text('PRIVACY_STUB'),
       ),
-      GoRoute(path: AppRoutes.termsPath, builder: (_, _) => const _TermsStub()),
+      // `realTermsRoute` takes the route object out of the app's own table
+      // (`appRoutes`), so a wiring test visits what the app really builds.
+      if (realTermsRoute)
+        appRoutes.whereType<GoRoute>().firstWhere(
+          (r) => r.path == AppRoutes.termsPath,
+        )
+      else
+        GoRoute(
+          path: AppRoutes.termsPath,
+          builder: (_, _) => const _TermsStub(),
+        ),
       // Stand-in for the payment page: it shows the id it was given and
       // whether anything rode along in `extra` (nothing may — AC-18).
       GoRoute(
@@ -120,6 +148,8 @@ Widget _harness({
       checkoutFlowProvider.overrideWith(
         () => SeededCheckoutFlow(flow ?? _flow()),
       ),
+      if (termsDocument != null)
+        termsDocumentProvider.overrideWithValue(termsDocument),
     ],
     // `AppTheme.dark()` — the theme `main.dart` installs. Not optional here:
     // since SCR-07 B9 the form's fill/borders/padding and the CTA's shape
@@ -812,6 +842,311 @@ void main() {
       final rect = tester.getRect(find.byType(CheckoutTermsAcceptance));
       expect(rect.left, greaterThanOrEqualTo(0));
       expect(rect.right, lessThanOrEqualTo(320));
+    });
+  });
+
+  group('terms acceptance — wiring, accessibility, expiry (critic round 1)', () {
+    void stubCreateOrder() {
+      when(
+        () => repository.createOrder(
+          reservationId: any(named: 'reservationId'),
+          shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
+        ),
+      ).thenAnswer((_) async => _createdOrder());
+    }
+
+    void verifyNeverCreated() => verifyNever(
+      () => repository.createOrder(
+        reservationId: any(named: 'reservationId'),
+        shippingAddress: any(named: 'shippingAddress'),
+        termsVersion: any(named: 'termsVersion'),
+      ),
+    );
+
+    Finder submitButton() =>
+        find.widgetWithText(ElevatedButton, 'ยืนยันคำสั่งซื้อ');
+
+    CheckoutFlowState flowWith(ManualStopwatch sw) {
+      final createdAt = DateTime.utc(2026, 9, 16, 15, 30);
+      return CheckoutFlowState(
+        reservation: Reservation(
+          id: 'r1',
+          posterId: 'p1',
+          createdAt: createdAt,
+          expiresAt: createdAt.add(const Duration(minutes: 30)),
+        ),
+        posterSnapshot: _poster(),
+        stopwatch: sw,
+      );
+    }
+
+    testWidgets('H1 — through the app\'s own /terms route: the edition and '
+        'text the buyer reads are the document termsVersionProvider sends', (
+      tester,
+    ) async {
+      stubCreateOrder();
+      const doc = TermsDocument(
+        version: 'wired-v3',
+        sections: [
+          TermsSection(heading: 'WIRED-H1', body: ['WIRED-P1a', 'WIRED-P1b']),
+          TermsSection(heading: 'WIRED-H2', body: ['WIRED-P2']),
+        ],
+      );
+      await tester.pumpWidget(
+        _harness(
+          repository: repository,
+          termsDocument: doc,
+          realTermsRoute: true,
+        ),
+      );
+      await tester.pump();
+      await fillValidForm(tester);
+
+      final link = find.text(AppStrings.checkoutTermsLinkText);
+      await scrollToCenter(tester, link);
+      await tester.tap(link);
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.byType(TermsScreen), findsOneWidget);
+      expect(find.text('ฉบับที่ wired-v3'), findsOneWidget);
+      for (final t in [
+        'WIRED-H1',
+        'WIRED-P1a',
+        'WIRED-P1b',
+        'WIRED-H2',
+        'WIRED-P2',
+      ]) {
+        expect(find.text(t), findsOneWidget, reason: t);
+      }
+
+      await tester.tap(find.byIcon(Icons.arrow_back).last);
+      await tester.pump();
+      await tester.pump();
+      await tapSubmit(tester);
+      await tester.pump();
+      await tester.pump();
+
+      verify(
+        () => repository.createOrder(
+          reservationId: 'r1',
+          shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: 'wired-v3',
+        ),
+      ).called(1);
+    });
+
+    testWidgets('E1 — the reservation runs out while /terms is on top: on '
+        'return the form is gone, the lost-reservation view stands and nothing '
+        'can be ordered', (tester) async {
+      stubCreateOrder();
+      final sw = ManualStopwatch();
+      await tester.pumpWidget(
+        _harness(
+          repository: repository,
+          flow: flowWith(sw),
+          realTermsRoute: true,
+        ),
+      );
+      await tester.pump();
+      await fillValidForm(tester);
+      final link = find.text(AppStrings.checkoutTermsLinkText);
+      await scrollToCenter(tester, link);
+      await tester.tap(link);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(TermsScreen), findsOneWidget);
+
+      sw.manualElapsed = const Duration(minutes: 31);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 2));
+
+      await tester.tap(find.byIcon(Icons.arrow_back).last);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.byType(TermsScreen), findsNothing);
+      expect(find.byType(CheckoutReservationLostView), findsOneWidget);
+      expect(find.text('ยืนยันคำสั่งซื้อ'), findsNothing);
+      expect(find.byType(Checkbox), findsNothing);
+      verifyNeverCreated();
+    });
+
+    testWidgets('E2 — the countdown keeps running under /terms: ten minutes '
+        'there, the header on return reads 20:xx, not 30:00', (tester) async {
+      final sw = ManualStopwatch();
+      await tester.pumpWidget(
+        _harness(
+          repository: repository,
+          flow: flowWith(sw),
+          realTermsRoute: true,
+        ),
+      );
+      await tester.pump();
+      final link = find.text(AppStrings.checkoutTermsLinkText);
+      await scrollToCenter(tester, link);
+      await tester.tap(link);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      sw.manualElapsed = const Duration(minutes: 10);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.byIcon(Icons.arrow_back).last);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text('30:00'), findsNothing);
+      expect(find.textContaining('20:'), findsOneWidget);
+    });
+
+    testWidgets('tapping the LABEL ticks the box (not only the box)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_harness(repository: repository));
+      await tester.pump();
+      final label = find.text(AppStrings.checkoutTermsCheckboxLabel);
+      await scrollToCenter(tester, label);
+      await tester.tap(label);
+      await tester.pump();
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+      await tester.tap(label);
+      await tester.pump();
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
+    });
+
+    testWidgets('while an order is being sent the box and its label are '
+        'inert', (tester) async {
+      final pending = Completer<Order>();
+      when(
+        () => repository.createOrder(
+          reservationId: any(named: 'reservationId'),
+          shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
+        ),
+      ).thenAnswer((_) => pending.future);
+      await tester.pumpWidget(_harness(repository: repository));
+      await tester.pump();
+      await fillValidForm(tester);
+      await tapSubmit(tester);
+      await tester.pump();
+
+      expect(tester.widget<Checkbox>(termsCheckbox).onChanged, isNull);
+      await tester.tap(
+        find.text(AppStrings.checkoutTermsCheckboxLabel),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+      expect(tester.widget<Checkbox>(termsCheckbox).value, isTrue);
+
+      pending.complete(_createdOrder());
+      await tester.pump();
+      await tester.pump();
+    });
+
+    testWidgets('semantics: label and checked state are ONE node; the '
+        'message is a live region; the link is a link and 48dp high', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(_harness(repository: repository));
+      await tester.pump();
+      await fillValidForm(tester, accept: false);
+      await tapSubmit(tester);
+      await tester.pump();
+      await tester.pump();
+      await scrollToCenter(tester, find.byType(CheckoutTermsAcceptance));
+
+      final box = tester.getSemantics(termsCheckbox).getSemanticsData();
+      expect(box.label, contains(AppStrings.checkoutTermsCheckboxLabel));
+      // `isFalse` = has a checked state, currently unchecked.
+      expect(box.flagsCollection.isChecked, CheckedState.isFalse);
+      // The label was merged into the box's node, not left as a second one.
+      expect(
+        find.bySemanticsLabel(AppStrings.checkoutTermsCheckboxLabel),
+        findsOneWidget,
+      );
+
+      final message = tester
+          .getSemantics(find.text(AppStrings.checkoutTermsRequiredError))
+          .getSemanticsData();
+      expect(message.flagsCollection.isLiveRegion, isTrue);
+
+      final link = tester.getSemantics(
+        find.text(AppStrings.checkoutTermsLinkText),
+      );
+      expect(link.getSemanticsData().flagsCollection.isLink, isTrue);
+      expect(link.rect.height, greaterThanOrEqualTo(48));
+      handle.dispose();
+    });
+
+    testWidgets('text contrast guideline on the checkout form with the '
+        'terms message and badge showing', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(_harness(repository: repository));
+      await tester.pump();
+      await fillValidForm(tester, accept: false);
+      await tapSubmit(tester);
+      await tester.pump();
+      await tester.pump();
+      await scrollToCenter(tester, find.byType(CheckoutTermsAcceptance));
+
+      expect(find.text(AppStrings.checkoutTermsRequiredError), findsOneWidget);
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+      handle.dispose();
+    });
+
+    testWidgets('submitting unticked with a valid address scrolls the '
+        'message into view, clear of the sticky button', (tester) async {
+      await tester.pumpWidget(_harness(repository: repository));
+      await tester.pump();
+      await fillValidForm(tester, accept: false);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 4000));
+      await tester.pump();
+      expect(
+        tester.getRect(find.byType(CheckoutTermsAcceptance)).top,
+        greaterThan(600),
+        reason: 'precondition: the terms card starts below the fold',
+      );
+
+      await tapSubmit(tester);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      final message = tester.getRect(
+        find.text(AppStrings.checkoutTermsRequiredError),
+      );
+      expect(message.top, greaterThanOrEqualTo(0));
+      expect(
+        message.bottom,
+        lessThanOrEqualTo(tester.getRect(submitButton()).top),
+      );
+    });
+
+    testWidgets('closed world: the address form holds no consent control of '
+        'any kind, and the page has no Switch or Radio at all', (tester) async {
+      await tester.pumpWidget(_harness(repository: repository));
+      await tester.pump();
+
+      final form = find.byType(CheckoutAddressForm);
+      for (final type in <Type>[
+        Checkbox,
+        CheckboxListTile,
+        Switch,
+        SwitchListTile,
+        Radio,
+        RadioListTile,
+      ]) {
+        expect(
+          find.descendant(of: form, matching: find.byType(type)),
+          findsNothing,
+          reason: '$type inside the address form',
+        );
+      }
+      expect(find.byType(Switch), findsNothing);
+      expect(find.byType(Radio), findsNothing);
     });
   });
 

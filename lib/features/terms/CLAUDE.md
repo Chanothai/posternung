@@ -16,16 +16,28 @@ presentation/
   checkbox on `/checkout` (`checkout/presentation/widgets/checkout_terms_acceptance.dart`).
 - 🔴 **`kTermsSections` is empty on purpose** until the owner delivers the text (`ADR-0035`
   A5-D3 · `ADR-0038` D4/D5). AI does not write, paraphrase or sample it. The guard
-  `test/features/terms/terms_content_test.dart` ("the terms body is not empty and contains no
-  sample text") is **red until then** — never skip it, never loosen it.
-- **To put the owner's text in:** append one `TermsSection(heading: …, body: [paragraphs…])` per
-  heading to `kTermsSections`, character for character, and change `kTermsVersion` (≤ 32 chars)
-  **in the same commit**. The server's current version changes only after the app ships
-  (`ADR-0038` Consequences); a mismatch is 409 `TERMS_VERSION_MISMATCH`.
-- **The version literal lives only in `terms_content.dart`.** `termsVersionProvider`
-  (`checkout/presentation/providers/checkout_providers.dart`) reads `kTermsVersion`, the view
-  model sends what that provider says, and a source scan in `terms_content_test.dart` fails if the
-  literal is typed anywhere else under `lib/`.
+  `test/features/terms/terms_content_test.dart` ("the terms body is non-empty and is exactly the
+  text the owner approved…") is **red until then** — never skip it, never loosen it.
+- **Versioning (decided: first text ships as `beta-1`).** `beta-1` equals the server's default
+  and has never been released to a user. After a version has been released, **any change to the
+  text is a new version** — add a new key, bump `kTermsVersion`, release the app **first**, only
+  then change the server's config (a mismatch is 409 `TERMS_VERSION_MISMATCH`, `ADR-0038`
+  Consequences).
+- **To put the owner's text in** (one commit): (1) append one `TermsSection(heading: …, body:
+  […])` per heading to `kTermsSections`, character for character; (2) keep or bump
+  `kTermsVersion` (≤ 32 chars) per the rule above; (3) run the test — its failure message prints
+  the SHA-256 of the text as it stands; (4) once the owner confirms that exact text, put
+  `'<version>': '<digest>'` into `_approvedDigests` in the test file. The digest is of the JSON
+  `[{"heading":…,"body":[…]}]` serialisation (`canonicalTermsText`), so one changed character,
+  a moved paragraph or an added one all turn the test red. **Never edit the digest of a released
+  version.** (No `crypto` package: the test carries its own SHA-256, checked against the
+  published vectors.)
+- **One document, one provider.** `termsDocumentProvider` holds `kTermsDocument` (version +
+  sections). `TermsScreen` renders it and checkout's `termsVersionProvider` derives
+  `terms_version` from it, so what the buyer can read and what the order names cannot diverge;
+  tests override this one provider (`checkout_screen_test.dart` "H1", `terms_screen_test.dart`
+  "route wiring"). The version literal is spelled only in `terms_content.dart` (a source scan
+  enforces it).
 - The "ฉบับทดลอง Closed Beta" badge is part of the rendered page and of the checkout card
   (`AC-19`) — not a comment. Page tests render a **fixture** passed to `TermsScreen`'s
   constructor, never the real constant.
