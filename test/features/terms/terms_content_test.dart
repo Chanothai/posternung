@@ -14,11 +14,13 @@ import 'package:posternung/features/terms/presentation/terms_content.dart';
 /// key, bump `kTermsVersion`, release the app, and only then change the
 /// server's config (`ADR-0038` Consequences).
 ///
-/// `beta-1` has no digest on purpose: the owner has not delivered the text yet,
-/// so [the test below] is red and says why. No package is added for this —
+/// `beta-1`: owner-approved 2026-12-25 (`ADR-0038` Amendment 1); the digest was
+/// computed independently from `docs/legal/terms-beta-1.md`. No package is added for this —
 /// SHA-256 is implemented in this file ([sha256Hex]) and checked against the
 /// published test vectors.
-const Map<String, String> _approvedDigests = <String, String>{};
+const Map<String, String> _approvedDigests = <String, String>{
+  'beta-1': 'ddadb6bd3bfcc6373a28fd521ab3e164a2a9cd92aa6c435e8450b86d0f6db6be',
+};
 
 /// The exact text, unambiguously serialised: a JSON array of
 /// `{heading, body[]}` so a moved paragraph, a merged section or one changed
@@ -149,12 +151,11 @@ List<String> termsContentProblems(
 }
 
 void main() {
-  // 🔴 RED ON PURPOSE until the owner delivers the terms (ADR-0038 D5 ·
-  // ADR-0035 A5-D3). It goes green only when the owner-approved text is in
-  // `kTermsSections` AND its digest is in `_approvedDigests` under the current
-  // `kTermsVersion`. Never skip or loosen it.
+  // 🔴 Green only while the owner-approved text is in `kTermsSections` AND its
+  // digest is in `_approvedDigests` under the current `kTermsVersion`
+  // (ADR-0038 A1-D1). Never skip or loosen it.
   test('the terms body is non-empty and is exactly the text the owner approved '
-      'for kTermsVersion (red until the owner supplies it)', () {
+      'for kTermsVersion', () {
     expect(
       termsContentProblems(kTermsVersion, kTermsSections, _approvedDigests),
       isEmpty,

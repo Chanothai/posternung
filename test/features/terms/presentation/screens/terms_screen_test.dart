@@ -137,6 +137,36 @@ void main() {
     expect(find.text('FIXTURE-BODY-2'), findsOneWidget);
   });
 
+  testWidgets('the REAL beta-1 text at 320 wide and 2.0x: nothing overflows, '
+      'every heading and paragraph can be scrolled to and is painted', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+
+    await tester.pumpWidget(_harness(useDefaults: true));
+    await tester.pump();
+    expect(kTermsSections, hasLength(7));
+
+    for (final section in kTermsSections) {
+      for (final text in [section.heading, ...section.body]) {
+        await tester.scrollUntilVisible(
+          find.text(text),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text(text), findsOneWidget, reason: text);
+        final box = tester.renderObject<RenderBox>(find.text(text));
+        final right = box.localToGlobal(Offset(box.size.width, 0)).dx;
+        expect(right, lessThanOrEqualTo(320.0), reason: 'clipped: $text');
+        expect(tester.takeException(), isNull, reason: text);
+      }
+    }
+  });
+
   testWidgets('opened as the first route (nothing to pop), back goes home '
       'instead of throwing', (tester) async {
     // The real home route needs the whole auth stack; a stub home is enough

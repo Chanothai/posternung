@@ -15,16 +15,18 @@ presentation/
 - **Public route `/terms`** (`AppRoutes.termsPath`), like `/privacy`, but a *different* page: the
   privacy notice has no consent control (`ADR-0020` D2); acceptance of these terms is the
   checkbox on `/checkout` (`checkout/presentation/widgets/checkout_terms_acceptance.dart`).
-- 🔴 **`kTermsSections` is empty on purpose** until the owner delivers the text (`ADR-0035`
-  A5-D3 · `ADR-0038` D4/D5). AI does not write, paraphrase or sample it. The guard
-  `test/features/terms/terms_content_test.dart` ("the terms body is non-empty and is exactly the
-  text the owner approved…") is **red until then** — never skip it, never loosen it.
+- 🔴 **`kTermsSections` is the owner-approved `beta-1` text** (`ADR-0038` Amendment 1) — 7
+  headings, one paragraph each, copied character for character from
+  `../workspace/docs/legal/terms-beta-1.md` (below the `---`). AI does not edit, paraphrase or
+  re-wrap it. The guard `test/features/terms/terms_content_test.dart` pins it by SHA-256
+  (`_approvedDigests['beta-1']`, computed independently from the source file) — never skip it,
+  never loosen it, never edit that digest.
 - **Versioning (decided: first text ships as `beta-1`).** `beta-1` equals the server's default
   and has never been released to a user. After a version has been released, **any change to the
   text is a new version** — add a new key, bump `kTermsVersion`, release the app **first**, only
   then change the server's config (a mismatch is 409 `TERMS_VERSION_MISMATCH`, `ADR-0038`
   Consequences).
-- **To put the owner's text in** (one commit): (1) append one `TermsSection(heading: …, body:
+- **To put a new owner-approved text in** (one commit): (1) append one `TermsSection(heading: …, body:
   […])` per heading to `kTermsSections`, character for character; (2) keep or bump
   `kTermsVersion` (≤ 32 chars) per the rule above; (3) run the test — its failure message prints
   the SHA-256 of the text as it stands; (4) once the owner confirms that exact text, put
