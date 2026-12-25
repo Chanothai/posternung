@@ -1,0 +1,221 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../../core/catalog/order_display_status.dart';
+import '../../../../core/design_system/app_spacing.dart';
+import '../../../../core/router/app_navigation.dart';
+import '../../../../core/router/app_routes.dart';
+import '../../../../core/strings/app_strings.dart';
+import '../../../../core/widgets/app_status_view.dart';
+import '../../../../core/widgets/glass_circle_button.dart';
+import '../../../../core/widgets/orders_support_notice.dart';
+import '../../../orders/presentation/orders_error_display.dart';
+import '../../domain/entities/order_payment.dart';
+import '../payment_error_display.dart';
+import '../payment_view_kind.dart';
+import '../providers/order_payment_view_model.dart';
+import '../providers/payment_countdown_provider.dart';
+import '../state/order_payment_snapshot.dart';
+import '../widgets/payment_notice_view.dart';
+import '../widgets/payment_pending_view.dart';
+
+/// SCR-08 — `/orders/:orderId/payment`: how to pay for an order by bank
+/// transfer. Everything on it comes from `GET /orders/{order_id}/payment`
+/// (`ADR-0035` A11-D3/A12-D6); the route carries only the order id.
+///
+/// This round shows the page and nothing that acts: there is no "ฉันโอนแล้ว"
+/// button yet (the claim endpoint is not in the contract), and nothing links
+/// here yet.
+///
+/// 🔴 Coming back to the app reloads, always (A12-D6): the answer on screen
+/// may be an hour old and the server — not this widget — says whether the
+/// order has timed out since. The reload also builds a fresh snapshot, so the
+/// countdown is re-anchored on the new answer.
+class OrderPaymentScreen extends ConsumerStatefulWidget {
+  const OrderPaymentScreen({required this.orderId, super.key});
+
+  final String orderId;
+
+  @override
+  ConsumerState<OrderPaymentScreen> createState() => _OrderPaymentScreenState();
+}
+
+class _OrderPaymentScreenState extends ConsumerState<OrderPaymentScreen>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed) _notifier.refresh();
+  }
+
+  OrderPaymentViewModel get _notifier =>
+      ref.read(orderPaymentViewModelProvider(widget.orderId).notifier);
+
+  @override
+  Widget build(BuildContext context) {
+    final async = ref.watch(orderPaymentViewModelProvider(widget.orderId));
+
+    // A reload that failed while an answer is on screen: keep the answer and
+    // say so on the side (same intent as the orders tab).
+    ref.listen(orderPaymentViewModelProvider(widget.orderId), (_, next) {
+      if (next.hasValue &&
+          next.hasError &&
+          !next.isLoading &&
+          !isOrderNotFound(next.error) &&
+          !isPaymentDestinationNotConfigured(next.error)) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(content: Text(AppStrings.paymentErrorTitle)),
+          );
+      }
+    });
+
+    return Scaffold(
+      appBar: AppBar(
+        centerTitle: true,
+        leadingWidth: AppSpacing.lg + GlassCircleButton.hitArea,
+        leading: Padding(
+          padding: const EdgeInsets.only(left: AppSpacing.lg),
+          child: GlassCircleButton(
+            icon: Icons.arrow_back,
+            tooltip: AppStrings.checkoutBackButtonTooltip,
+            onPressed: () => context.popOrGoHome(),
+          ),
+        ),
+        title: const Text(AppStrings.paymentTitle),
+      ),
+      body: SafeArea(child: _body(async)),
+    );
+  }
+
+  Widget _body(AsyncValue<OrderPaymentSnapshot> async) {
+    final error = async.hasError && !async.isLoading ? async.error : null;
+
+    // These two answers win over a stale snapshot underneath: the server has
+    // just said the order is gone / the shop has no account, and showing the
+    // last good account would contradict it.
+    if (isOrderNotFound(error)) return _notFound();
+    if (isPaymentDestinationNotConfigured(error)) {
+      return _scrollable(
+        const PaymentNoticeView(
+          orderNo: null,
+          status: OrderDisplayStatus.awaitingPayment,
+          message: AppStrings.paymentNotConfiguredNotice,
+        ),
+      );
+    }
+
+    final snapshot = async.value;
+    if (snapshot != null) return _loaded(snapshot.payment);
+    if (error != null) return _failed(error);
+    return const Center(child: CircularProgressIndicator());
+  }
+
+  Widget _loaded(OrderPayment payment) {
+    final kind = paymentViewKindOf(payment);
+    final display = orderDisplayStatusOf(
+      status: payment.status,
+      // `payment_status` is not in the contract yet (A12-D4, GATE 2) — so a
+      // `CANCELLED` order reads as plain "ยกเลิกแล้ว", never "rejected".
+      paymentStatus: null,
+      isPaymentOverdue: payment.isPaymentOverdue,
+    );
+    return switch (kind) {
+      PaymentViewKind.pending => _scrollable(
+        Consumer(
+          builder: (context, ref, _) => PaymentPendingView(
+            payment: payment,
+            bank: payment.bankTransfer!,
+            remaining: ref.watch(paymentCountdownProvider(widget.orderId)),
+          ),
+        ),
+      ),
+      PaymentViewKind.overdue => _scrollable(
+        PaymentNoticeView(
+          orderNo: payment.orderNo,
+          status: display,
+          message: AppStrings.paymentOverdueNotice,
+        ),
+      ),
+      PaymentViewKind.notReady => _scrollable(
+        PaymentNoticeView(
+          orderNo: payment.orderNo,
+          status: display,
+          message: AppStrings.paymentNotConfiguredNotice,
+        ),
+      ),
+      PaymentViewKind.review => _scrollable(
+        PaymentNoticeView(
+          orderNo: payment.orderNo,
+          status: display,
+          message: AppStrings.paymentReviewNotice,
+        ),
+      ),
+      PaymentViewKind.other => _scrollable(
+        PaymentNoticeView(orderNo: payment.orderNo, status: display),
+      ),
+    };
+  }
+
+  Widget _notFound() => _scrollable(
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppStatusView(
+          icon: Icons.search_off_rounded,
+          title: AppStrings.paymentNotFoundTitle,
+          body: AppStrings.paymentNotFoundBody,
+          actionLabel: AppStrings.paymentNotFoundCta,
+          actionIcon: Icons.receipt_long_outlined,
+          onAction: () => context.go(AppRoutes.ordersPath),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        const OrdersSupportNotice(margin: EdgeInsets.zero),
+      ],
+    ),
+  );
+
+  Widget _failed(Object error) => _scrollable(
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppStatusView(
+          icon: Icons.wifi_off_rounded,
+          tone: AppStatusTone.error,
+          title: AppStrings.paymentErrorTitle,
+          body: ordersErrorMessageFor(error),
+          actionLabel: AppStrings.ordersErrorRetryCta,
+          actionIcon: Icons.refresh_rounded,
+          onAction: () => ref
+              .read(orderPaymentViewModelProvider(widget.orderId).notifier)
+              .retry(),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        const OrdersSupportNotice(margin: EdgeInsets.zero),
+      ],
+    ),
+  );
+
+  Widget _scrollable(Widget child) => RefreshIndicator(
+    onRefresh: () => _notifier.refresh(),
+    child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      children: [child],
+    ),
+  );
+}

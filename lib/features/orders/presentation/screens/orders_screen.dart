@@ -13,7 +13,7 @@ import '../../domain/entities/paginated_orders.dart';
 import '../orders_error_display.dart';
 import '../providers/orders_view_model.dart';
 import '../widgets/order_card.dart';
-import '../widgets/orders_support_notice.dart';
+import '../../../../core/widgets/orders_support_notice.dart';
 
 /// SCR-09 (small version, `ADR-0035` A7) — the orders tab: the buyer's own
 /// orders from `GET /orders`, newest first. No detail page, no polling, and

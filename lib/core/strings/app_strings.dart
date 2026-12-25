@@ -403,6 +403,61 @@ abstract final class AppStrings {
       'พบปัญหาเกี่ยวกับสินค้า ติดต่อ LINE $supportLineId '
       'ภายใน 7 วันหลังจัดส่ง';
 
+  // --- Payment (SCR-08 · `ADR-0035` A12 · `ADR-0029` A3) ---
+  // The six sentences below are the owner's approved wording
+  // (`docs/screens.yaml` SCR-08, 2026-12-25) — verbatim, separators
+  // included. `payment_wording_test.dart` pins each one against a literal
+  // copy of the registry text, so editing one here fails a test rather than
+  // drifting quietly.
+
+  /// "หลังสั่งซื้อ" — shown while the buyer can still pay.
+  static const String paymentHeldNotice =
+      'โปสเตอร์ใบนี้ถูกกันไว้ให้คุณแล้ว กรุณาชำระเงินภายในเวลาที่กำหนด';
+
+  /// "เลขคำสั่งซื้อ" — under the order number.
+  static const String paymentOrderNoHint = 'กรุณาใส่เลขนี้ในบันทึกช่วยจำตอนโอน';
+
+  /// "ยอด" — under the amount.
+  static const String paymentAmountHint = 'กรุณาโอนให้ตรงยอดนี้';
+
+  /// "หมดเวลา". 🔴 Names a "ฉันโอนแล้ว" button this slice does not have yet —
+  /// the page has no way in until the claim slice (C2) lands, so no buyer
+  /// can read it before the button exists.
+  static const String paymentOverdueNotice =
+      'หมดเวลาชำระแล้ว กรุณาอย่าโอนเงิน · '
+      'หากโอนไปแล้ว กด "ฉันโอนแล้ว" หรือติดต่อ LINE $supportLineId';
+
+  /// "ยังไม่ตั้งบัญชี" — also what a `bank_transfer: null` on a still-payable
+  /// order says (the app has no account to show).
+  static const String paymentNotConfiguredNotice =
+      'ยังไม่พร้อมรับชำระเงิน กรุณาติดต่อร้าน';
+
+  /// "หลังแจ้งโอน" — an order in `PAYMENT_REVIEW`.
+  static const String paymentReviewNotice =
+      'โปสเตอร์ใบนี้ยังถูกกันไว้ให้คุณระหว่างรอตรวจสอบ · '
+      'ส่งสลิปให้ร้านได้ทาง LINE $supportLineId';
+
+  // Not in the owner's approved list — labels and titles this screen cannot
+  // do without. Listed in the SCR-08 C1 report for approval.
+  static const String paymentTitle = 'ชำระเงิน';
+  static const String paymentCountdownLabel = 'เหลือเวลาชำระเงิน';
+  static const String paymentFieldBank = 'ธนาคาร';
+  static const String paymentFieldAccountName = 'ชื่อบัญชี';
+  static const String paymentFieldAccountNo = 'เลขบัญชี';
+  static const String paymentFieldPromptPay = 'พร้อมเพย์';
+  static const String paymentFieldAmount = 'ยอดโอน';
+
+  /// Copy buttons read `คัดลอก` + field name, and confirm with the same plus
+  /// `แล้ว` — composed, so a new field cannot get one half and not the other.
+  static const String paymentCopyPrefix = 'คัดลอก';
+  static const String paymentCopiedSuffix = 'แล้ว';
+
+  static const String paymentErrorTitle = 'โหลดข้อมูลการชำระเงินไม่สำเร็จ';
+  static const String paymentNotFoundTitle = 'ไม่พบคำสั่งซื้อนี้';
+  static const String paymentNotFoundBody =
+      'กรุณากลับไปตรวจสอบรายการคำสั่งซื้อของคุณ';
+  static const String paymentNotFoundCta = 'ไปที่คำสั่งซื้อ';
+
   // --- Profile (SCR-07 B7) ---
   // `profilePhoneLoginLabel` is what a phone-authenticated user sees in
   // place of an identity line — `AuthUser` carries no phone number, and

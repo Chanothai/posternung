@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../../core/design_system/app_dimens.dart';
-import '../../../../core/theme/app_colors.dart';
+import '../design_system/app_dimens.dart';
+import '../theme/app_colors.dart';
 
 /// Copies [value] to the clipboard and confirms with a SnackBar. The
 /// [tooltip] doubles as the accessibility label — an icon-only button needs

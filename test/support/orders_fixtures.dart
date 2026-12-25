@@ -1,5 +1,5 @@
 import 'package:posternung/core/catalog/order_status.dart';
-import 'package:posternung/features/orders/domain/entities/order_payment_status.dart';
+import 'package:posternung/core/catalog/order_payment_status.dart';
 import 'package:posternung/features/orders/domain/entities/order_summary.dart';
 
 /// An `OrderSummary` with every field set; override only what a test is

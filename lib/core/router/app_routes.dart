@@ -80,6 +80,21 @@ abstract final class AppRoutes {
   static const String ordersPath = '/orders';
   static const String ordersName = 'orders';
 
+  /// Name of the order-id path parameter, shared by the pattern below and
+  /// the router's `state.pathParameters` lookup so the two cannot drift.
+  static const String orderIdParam = 'orderId';
+
+  /// SCR-08 — how to pay for one order. Carries **only** the order id, in the
+  /// path, and no `extra` at all (`ADR-0035` A12-D6): the amount, the due time
+  /// and the shop's account all come from `GET /orders/{order_id}/payment`, so
+  /// a page reached by either door — and one restored after the process died —
+  /// shows what the server says now, not what some earlier screen handed over.
+  static const String orderPaymentPath = '/orders/:$orderIdParam/payment';
+  static const String orderPaymentName = 'orderPayment';
+
+  /// Builds the concrete location for [orderId], e.g. `/orders/<uuid>/payment`.
+  static String orderPayment(String orderId) => '/orders/$orderId/payment';
+
   /// The profile tab (SCR-07 B7). Same `AuthGate` shape as [homePath] —
   /// `AuthUser` only exists once signed in, and this screen reads it.
   static const String profilePath = '/profile';
@@ -112,6 +127,7 @@ abstract final class AppRoutes {
     emailVerificationPath,
     posterDetailPath,
     ordersPath,
+    orderPaymentPath,
     profilePath,
     checkoutPath,
     privacyPath,
@@ -126,6 +142,7 @@ abstract final class AppRoutes {
     emailVerificationName,
     posterDetailName,
     ordersName,
+    orderPaymentName,
     profileName,
     checkoutName,
     privacyName,

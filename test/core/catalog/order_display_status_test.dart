@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:posternung/core/catalog/order_status.dart';
-import 'package:posternung/features/orders/domain/entities/order_display_status.dart';
-import 'package:posternung/features/orders/domain/entities/order_payment_status.dart';
+import 'package:posternung/core/catalog/order_display_status.dart';
+import 'package:posternung/core/catalog/order_payment_status.dart';
 
 OrderDisplayStatus _d(
   OrderStatus? status, {

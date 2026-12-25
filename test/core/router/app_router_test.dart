@@ -35,6 +35,8 @@ import 'package:posternung/features/orders/domain/entities/paginated_orders.dart
 import 'package:posternung/features/orders/domain/repositories/orders_repository.dart';
 import 'package:posternung/features/orders/presentation/providers/orders_providers.dart';
 import 'package:posternung/features/orders/presentation/screens/orders_screen.dart';
+import 'package:posternung/features/payment/presentation/providers/payment_providers.dart';
+import 'package:posternung/features/payment/presentation/screens/order_payment_screen.dart';
 import 'package:posternung/features/poster/domain/entities/paginated_posters.dart';
 import 'package:posternung/features/poster/domain/entities/poster_detail.dart';
 import 'package:posternung/features/poster/domain/entities/poster_status.dart';
@@ -49,6 +51,8 @@ import '../../support/email_verification_flow_harness.dart';
 import '../../support/manual_stopwatch.dart';
 import '../../support/orders_fixtures.dart';
 import '../../support/otp_flow_harness.dart';
+import '../../support/payment_fixtures.dart';
+import '../../support/payment_harness.dart';
 import '../../support/router_harness.dart';
 
 class _MockPosterRepository extends Mock implements PosterRepository {}
@@ -134,10 +138,13 @@ void main() {
 
   late _MockPosterRepository repository;
   late _MockOrdersRepository ordersRepository;
+  late MockPaymentRepository paymentRepository;
 
   setUp(() {
     repository = _MockPosterRepository();
     ordersRepository = _MockOrdersRepository();
+    paymentRepository = MockPaymentRepository();
+    registerFallbackValue('');
     when(
       () => repository.listPosters(
         limit: any(named: 'limit'),
@@ -188,6 +195,7 @@ void main() {
           authViewModelProvider.overrideWith(_NoopAuthViewModel.new),
           posterRepositoryProvider.overrideWithValue(repository),
           ordersRepositoryProvider.overrideWithValue(ordersRepository),
+          paymentRepositoryProvider.overrideWithValue(paymentRepository),
           otpFlowProvider.overrideWith(() => SeededOtpFlow(otpFlow)),
           emailVerificationFlowProvider.overrideWith(
             () => SeededEmailVerificationFlow(emailVerificationFlow),
@@ -451,6 +459,95 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      '${AppRoutes.orderPaymentPath} signed in is the payment page for THAT '
+      'order id — taken from the path, asked of the API, nothing in `extra`',
+      (tester) async {
+        when(() => paymentRepository.getOrderPayment(any())).thenAnswer(
+          (_) async =>
+              orderPaymentFixture(isPaymentOverdue: true, bankTransfer: null),
+        );
+        final GoRouter router = await pumpAt(
+          tester,
+          AppRoutes.orderPayment(uuid),
+          session: const AsyncData<AuthUser?>(
+            AuthUser(uid: 'u1', email: 'a@b.co'),
+          ),
+        );
+
+        expect(find.byType(OrderPaymentScreen), findsOneWidget);
+        expect(
+          tester
+              .widget<OrderPaymentScreen>(find.byType(OrderPaymentScreen))
+              .orderId,
+          uuid,
+        );
+        verify(() => paymentRepository.getOrderPayment(uuid)).called(1);
+        expect(router.state.uri.toString(), '/orders/$uuid/payment');
+        expect(router.state.extra, isNull);
+        expect(find.byType(LoginScreen), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '${AppRoutes.orderPaymentPath} reached by NAME with only the id '
+      'parameter lands on the same page (both doors use one route)',
+      (tester) async {
+        when(() => paymentRepository.getOrderPayment(any())).thenAnswer(
+          (_) async =>
+              orderPaymentFixture(isPaymentOverdue: true, bankTransfer: null),
+        );
+        when(
+          () => ordersRepository.listMyOrders(
+            limit: any(named: 'limit'),
+            offset: any(named: 'offset'),
+          ),
+        ).thenAnswer(
+          (_) async =>
+              const PaginatedOrders(items: [], total: 0, limit: 100, offset: 0),
+        );
+        final GoRouter router = await pumpAt(
+          tester,
+          AppRoutes.ordersPath,
+          session: const AsyncData<AuthUser?>(
+            AuthUser(uid: 'u1', email: 'a@b.co'),
+          ),
+        );
+        router.goNamed(
+          AppRoutes.orderPaymentName,
+          pathParameters: {AppRoutes.orderIdParam: uuid},
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(OrderPaymentScreen), findsOneWidget);
+        expect(router.state.uri.toString(), AppRoutes.orderPayment(uuid));
+        expect(router.state.extra, isNull);
+      },
+    );
+
+    testWidgets(
+      '${AppRoutes.orderPaymentPath} signed out is LoginScreen and the API '
+      'is never asked',
+      (tester) async {
+        await pumpAt(
+          tester,
+          AppRoutes.orderPayment(uuid),
+          session: const AsyncData<AuthUser?>(null),
+        );
+        expect(find.byType(LoginScreen), findsOneWidget);
+        expect(find.byType(OrderPaymentScreen), findsNothing);
+        verifyNever(() => paymentRepository.getOrderPayment(any()));
+      },
+    );
+
+    test('${AppRoutes.orderPaymentName} is registered once, and the builder '
+        'puts only the id in the path', () {
+      expect(AppRoutes.allNames, contains('orderPayment'));
+      expect(AppRoutes.allPaths, contains('/orders/:orderId/payment'));
+      expect(AppRoutes.orderPayment('abc'), '/orders/abc/payment');
+      expect(Uri.parse(AppRoutes.orderPayment('abc')).queryParameters, isEmpty);
+    });
 
     testWidgets(
       '${AppRoutes.profilePath} is the gate — signed in it is the profile '

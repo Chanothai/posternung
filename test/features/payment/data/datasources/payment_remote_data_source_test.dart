@@ -1,0 +1,239 @@
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:posternung/core/error/order_exception.dart';
+import 'package:posternung/features/payment/data/datasources/payment_remote_data_source.dart';
+
+import '../../../../support/payment_fixtures.dart';
+
+class _MockDio extends Mock implements Dio {}
+
+const _orderId = '11111111-1111-1111-1111-111111111111';
+
+DioException _dioError(int status, {Object? data}) {
+  final requestOptions = RequestOptions(path: '/');
+  return DioException.badResponse(
+    statusCode: status,
+    requestOptions: requestOptions,
+    response: Response(
+      statusCode: status,
+      data: data,
+      requestOptions: requestOptions,
+    ),
+  );
+}
+
+void main() {
+  late _MockDio dio;
+  late PaymentRemoteDataSourceImpl dataSource;
+
+  setUp(() {
+    dio = _MockDio();
+    dataSource = PaymentRemoteDataSourceImpl(dio);
+  });
+
+  void stubGet(Future<Response<Map<String, dynamic>>> Function() answer) =>
+      when(
+        () => dio.get<Map<String, dynamic>>(any()),
+      ).thenAnswer((_) => answer());
+
+  void stubThrow(Object error) =>
+      when(() => dio.get<Map<String, dynamic>>(any())).thenThrow(error);
+
+  Response<Map<String, dynamic>> ok({Map<String, List<String>>? headers}) =>
+      Response(
+        data: orderPaymentJson(),
+        headers: Headers.fromMap(headers ?? {}),
+        requestOptions: RequestOptions(path: '/'),
+      );
+
+  test('GETs /api/v1/orders/{id}/payment — the id in the path, no query, no '
+      'body', () async {
+    stubGet(() async => ok());
+
+    await dataSource.getOrderPayment(_orderId);
+
+    final captured = verify(
+      () => dio.get<Map<String, dynamic>>(captureAny()),
+    ).captured;
+    expect(captured.single, '/api/v1/orders/$_orderId/payment');
+  });
+
+  test('the response `Date` header becomes serverReceivedAt (the clock the '
+      'countdown is measured against)', () async {
+    stubGet(
+      () async => ok(
+        headers: {
+          'date': ['Fri, 25 Dec 2026 12:30:00 GMT'],
+        },
+      ),
+    );
+    final model = await dataSource.getOrderPayment(_orderId);
+    expect(model.serverReceivedAt, DateTime.utc(2026, 12, 25, 12, 30));
+  });
+
+  test('a missing or malformed Date header is null, not a failure', () async {
+    stubGet(() async => ok());
+    expect(
+      (await dataSource.getOrderPayment(_orderId)).serverReceivedAt,
+      isNull,
+    );
+    stubGet(
+      () async => ok(
+        headers: {
+          'date': ['not a date'],
+        },
+      ),
+    );
+    expect(
+      (await dataSource.getOrderPayment(_orderId)).serverReceivedAt,
+      isNull,
+    );
+  });
+
+  group(
+    'error mapping — nothing Dio escapes, nothing account-shaped stays',
+    () {
+      test('404 ORDER_NOT_FOUND keeps its code', () {
+        stubThrow(
+          _dioError(
+            404,
+            data: {
+              'error_code': 'ORDER_NOT_FOUND',
+              'message': 'ไม่พบคำสั่งซื้อนี้',
+              'details': null,
+            },
+          ),
+        );
+        expect(
+          () => dataSource.getOrderPayment(_orderId),
+          throwsA(
+            isA<OrderException>().having(
+              (e) => e.code,
+              'code',
+              'ORDER_NOT_FOUND',
+            ),
+          ),
+        );
+      });
+
+      test('503 PAYMENT_DESTINATION_NOT_CONFIGURED keeps its code', () {
+        stubThrow(
+          _dioError(
+            503,
+            data: {
+              'error_code': 'PAYMENT_DESTINATION_NOT_CONFIGURED',
+              'message': 'ยังไม่พร้อมรับชำระเงิน กรุณาติดต่อร้าน',
+              'details': null,
+            },
+          ),
+        );
+        expect(
+          () => dataSource.getOrderPayment(_orderId),
+          throwsA(
+            isA<OrderException>().having(
+              (e) => e.code,
+              'code',
+              'PAYMENT_DESTINATION_NOT_CONFIGURED',
+            ),
+          ),
+        );
+      });
+
+      test(
+        '🔴 AC-8 mutation: a `bank_transfer` row in `details` never reaches '
+        'the exception — no debugDetail, nothing in toString, no typed field',
+        () async {
+          stubThrow(
+            _dioError(
+              503,
+              data: {
+                'error_code': 'PAYMENT_DESTINATION_NOT_CONFIGURED',
+                'message': 'ยังไม่พร้อมรับชำระเงิน กรุณาติดต่อร้าน',
+                'details': [
+                  {'field': 'bank_transfer', 'message': bankSetA.accountNo},
+                  {'field': 'account_no', 'message': bankSetA.accountNo},
+                ],
+              },
+            ),
+          );
+          Object? caught;
+          try {
+            await dataSource.getOrderPayment(_orderId);
+          } catch (e) {
+            caught = e;
+          }
+          final e = caught as OrderException;
+          expect(e.debugDetail, isNull);
+          expect('$e', isNot(contains(bankSetA.accountNo)));
+          expect(e.displayMessage, isNot(contains(bankSetA.accountNo)));
+          expect(e.orderNo, isNull);
+          expect(e.validationFields, isEmpty);
+        },
+      );
+
+      test('no response -> network_error', () {
+        stubThrow(
+          DioException.connectionError(
+            requestOptions: RequestOptions(path: '/'),
+            reason: 'refused',
+          ),
+        );
+        expect(
+          () => dataSource.getOrderPayment(_orderId),
+          throwsA(
+            isA<OrderException>().having(
+              (e) => e.code,
+              'code',
+              'network_error',
+            ),
+          ),
+        );
+      });
+
+      test('non-envelope 5xx -> server_error; non-envelope 4xx -> unknown', () {
+        stubThrow(_dioError(502, data: '<html>bad gateway</html>'));
+        expect(
+          () => dataSource.getOrderPayment(_orderId),
+          throwsA(
+            isA<OrderException>().having((e) => e.code, 'code', 'server_error'),
+          ),
+        );
+        stubThrow(_dioError(418, data: 'teapot'));
+        expect(
+          () => dataSource.getOrderPayment(_orderId),
+          throwsA(
+            isA<OrderException>().having(
+              (e) => e.code,
+              'code',
+              'unknown_error',
+            ),
+          ),
+        );
+      });
+
+      test('a 200 body that does not parse -> a fixed code with no error text, '
+          'because a FormatException/TypeError can quote the account it '
+          'choked on', () async {
+        stubGet(
+          () async => Response(
+            data: {
+              ...orderPaymentJson(),
+              'total_amount': 1250, // wrong type, with an account beside it
+            },
+            requestOptions: RequestOptions(path: '/'),
+          ),
+        );
+        Object? caught;
+        try {
+          await dataSource.getOrderPayment(_orderId);
+        } catch (e) {
+          caught = e;
+        }
+        final e = caught as OrderException;
+        expect(e.code, 'payment_remote_guard_unexpected');
+        expect(e.debugDetail, isNull);
+      });
+    },
+  );
+}

@@ -50,6 +50,15 @@ void main() {
     }
   });
 
+  test("api_client.dart's PrettyDioLogger has `error: false` and the shared "
+      'client carries ErrorStatusLogger instead — PrettyDioLogger.onError '
+      'prints the response body whatever responseBody says (SCR-08 AC-8)', () {
+    final source = File(_apiClientPath).readAsStringSync();
+    expect(source, contains('error: false'));
+    expect(source, isNot(contains('error: true')));
+    expect(source, contains('ErrorStatusLogger('));
+  });
+
   test('backend_session_provider.dart never logs a raw token — the exact '
       'regression this locks: `developer.log(idToken, ...)` used to print the '
       'whole Firebase ID token to the debug console on every sign-in', () {

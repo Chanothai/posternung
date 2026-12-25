@@ -9,10 +9,10 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/utils/date_formatter.dart';
-import '../../domain/entities/order_display_status.dart';
+import '../../../../core/catalog/order_display_status.dart';
 import '../../domain/entities/order_summary.dart';
-import 'copy_icon_button.dart';
-import 'order_status_badge.dart';
+import '../../../../core/widgets/copy_icon_button.dart';
+import '../../../../core/widgets/order_status_badge.dart';
 
 /// Key for tests: the stand-in shown when there is no usable image.
 const Key orderThumbnailPlaceholderKey = Key('order-thumbnail-placeholder');

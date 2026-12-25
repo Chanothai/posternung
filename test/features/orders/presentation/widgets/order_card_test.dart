@@ -4,13 +4,13 @@ import 'package:posternung/core/catalog/order_status.dart';
 import 'package:posternung/core/design_system/app_spacing.dart';
 import 'package:posternung/core/strings/app_strings.dart';
 import 'package:posternung/core/utils/currency_formatter.dart';
-import 'package:posternung/features/orders/domain/entities/order_display_status.dart';
-import 'package:posternung/features/orders/domain/entities/order_payment_status.dart';
+import 'package:posternung/core/catalog/order_display_status.dart';
+import 'package:posternung/core/catalog/order_payment_status.dart';
 import 'package:posternung/features/orders/domain/entities/order_summary.dart';
-import 'package:posternung/features/orders/presentation/widgets/copy_icon_button.dart';
+import 'package:posternung/core/widgets/copy_icon_button.dart';
 import 'package:posternung/features/orders/presentation/widgets/order_card.dart';
-import 'package:posternung/features/orders/presentation/widgets/order_status_badge.dart';
-import 'package:posternung/features/orders/presentation/widgets/orders_support_notice.dart';
+import 'package:posternung/core/widgets/order_status_badge.dart';
+import 'package:posternung/core/widgets/orders_support_notice.dart';
 
 import '../../../../support/clipboard_probe.dart';
 import '../../../../support/orders_fixtures.dart';

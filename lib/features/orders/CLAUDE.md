@@ -12,23 +12,24 @@ data/
   models/        order_summary_model.dart · paginated_orders_model.dart   # freezed DTOs
   repositories/  orders_repository_impl.dart
 domain/
-  entities/      order_summary · paginated_orders · order_payment_status · order_display_status
+  entities/      order_summary · paginated_orders     # `OrderDisplayStatus`/`OrderPaymentStatus` live in core/catalog/
   repositories/  orders_repository.dart
   usecases/      get_my_orders.dart               # limit 100, offset 0
 presentation/
   orders_error_display.dart                        # ADR-0017 allowlist mapper
   providers/     orders_providers.dart (DI) · orders_view_model.dart (AsyncNotifier)
   screens/       orders_screen.dart
-  widgets/       order_card · order_status_badge · orders_support_notice · copy_icon_button
+  widgets/       order_card        # `OrderStatusBadge`/`OrdersSupportNotice`/`CopyIconButton` live in core/widgets/
 ```
 
 `OrderStatus` itself lives in `core/catalog/order_status.dart` (shared with
-`checkout/`). Errors reuse `core/error/order_exception.dart`.
+`checkout/`); since SCR-08 `order_display_status.dart` + `order_payment_status.dart` sit beside it and the badge,
+support notice and copy button sit in `core/widgets/`, because `payment/` reads them too. Errors reuse `core/error/order_exception.dart`.
 
 ## Things worth knowing before touching this feature
 
 - 🔴 **The badge is derived, not read.** `orderDisplayStatusOf(status,
-  paymentStatus, isPaymentOverdue)` (`domain/entities/order_display_status.dart`)
+  paymentStatus, isPaymentOverdue)` (`core/catalog/order_display_status.dart`)
   is the only place that decides it. "Payment rejected" is `CANCELLED` **+**
   `payment_status = REJECTED` — a `CANCELLED` with any other payment state is
   the neutral badge and must never say "rejected" (A7 Alternatives #3).

@@ -1,11 +1,12 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 
 import '../config/api_base_url_resolver.dart';
 import '../config/environment_provider.dart';
 import 'auth_interceptor.dart';
+import 'error_status_logger.dart';
 import 'session_expiry.dart';
 import 'token_storage.dart';
 
@@ -69,32 +70,30 @@ final dioProvider = Provider<Dio>((ref) {
     // line/status/timing too, not just the body, for whatever it excludes —
     // a bigger loss of debug signal than turning body logging off app-wide,
     // and this app has too few endpoints today for body logging elsewhere
-    // to be worth the risk anyway. `request`/`error` stay on: method, URL,
-    // and status/timing are not secrets, and are what's actually needed to
+    // to be worth the risk anyway. `request` stays on, and the error line
+    // below keeps method/URL/status: those are not secrets, and are what's actually needed to
     // debug a failed call — see `debugDetail` on `AuthException`/
     // `CatalogException` (ADR-0017 D7) for where the failure detail this
     // used to print instead goes now.
     //
-    // 🔴 known residual gap, accepted: `PrettyDioLogger`'s own `onError`
-    // still prints `err.response.data` on a bad-response (4xx/5xx) error
-    // *regardless* of `responseBody` — that flag only gates the success
-    // path (`onResponse`), not `onError`'s. Safe today only because every
-    // error response this backend sends is the `{error_code, message,
-    // details}` envelope (contract-guaranteed — `ErrorResponse` in
-    // `docs/api/openapi.yaml` has no token field), never a body that could
-    // carry a token. If a future endpoint's error path could ever echo
-    // request data back, this stops being true and needs `error: false`
-    // for that path instead.
+    // 🔴 `PrettyDioLogger.onError` prints `err.response.data` on a
+    // bad-response (4xx/5xx) error *regardless* of `responseBody` — that
+    // flag only gates the success path. That was a known, accepted gap while
+    // every error body was the `{error_code, message, details}` envelope;
+    // `GET /orders/{id}/payment` (SCR-08 AC-8) is the endpoint where it stops
+    // being acceptable, so `error:` is off here and `ErrorStatusLogger` owns
+    // the error line for every route: method, URL, status — no body.
     dio.interceptors.add(
       PrettyDioLogger(
         requestHeader: false,
         requestBody: false,
         responseHeader: false,
         responseBody: false,
-        error: true,
+        error: false,
         compact: true,
       ),
     );
+    dio.interceptors.add(ErrorStatusLogger(logPrint: (o) => debugPrint('$o')));
   }
 
   return dio;

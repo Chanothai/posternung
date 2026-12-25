@@ -332,6 +332,31 @@ void main() {
         byName['reserveListingViewModelProvider']?.mods,
         '.autoDispose.family',
       );
+      // SCR-08: the payment page holds the shop's bank account in memory —
+      // both providers must be `.autoDispose.family`, with no allowlist entry
+      // (the allowlist above deliberately has none for them), and the view
+      // model must be linked to its class so rule 2 scans it.
+      expect(
+        byName['orderPaymentViewModelProvider']?.mods,
+        '.autoDispose.family',
+      );
+      expect(
+        byName['orderPaymentViewModelProvider']?.ctorClass,
+        'OrderPaymentViewModel',
+      );
+      expect(byName['paymentCountdownProvider']?.mods, '.autoDispose.family');
+      expect(
+        byName['paymentCountdownProvider']?.ctorClass,
+        'PaymentCountdownNotifier',
+      );
+      expect(
+        _keepAliveAllowlist.keys,
+        isNot(contains('orderPaymentViewModelProvider')),
+      );
+      expect(
+        _keepAliveAllowlist.keys,
+        isNot(contains('paymentCountdownProvider')),
+      );
       // plain AsyncNotifierProvider (allowlisted)
       expect(byName['authViewModelProvider']?.isAutoDispose, isFalse);
       // plain Provider is seen but out of rule 1's scope
