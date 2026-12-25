@@ -41,11 +41,38 @@ void main() {
     expect(AppStrings.supportLineId, '@frameshine');
   });
 
-  test('the "checking" sentence is the coordinator\'s wording of 2026-12-25 '
-      '(owner approval still pending — change here AND in AppStrings)', () {
+  test('the "checking" sentence is the owner\'s wording (approved at GATE 2, '
+      '`ADR-0035` A12-D6)', () {
     expect(
       AppStrings.paymentCheckingNotice,
       'กำลังตรวจสอบสถานะการชำระเงิน กรุณาอย่าเพิ่งโอนเงิน',
     );
+  });
+
+  test('C2: the owner-approved claim wording, character for character '
+      '(the button, and the 429 sentence)', () {
+    expect(AppStrings.paymentClaimCta, 'ฉันโอนแล้ว');
+    expect(AppStrings.paymentClaimRateLimited, 'คุณกดถี่เกินไป กรุณารอสักครู่');
+  });
+
+  test('the overdue sentence names the button by its exact label', () {
+    expect(
+      AppStrings.paymentOverdueNotice,
+      contains('กด "${AppStrings.paymentClaimCta}"'),
+    );
+  });
+
+  test('no sentence on this page promises that the shop will get in touch '
+      '(AC-9 wording rule) — the only new, unapproved sentence included', () {
+    for (final text in [
+      AppStrings.paymentClaimFailed,
+      AppStrings.paymentClaimRateLimited,
+      AppStrings.paymentCheckingNotice,
+      AppStrings.paymentReviewNotice,
+      AppStrings.paymentOverdueNotice,
+    ]) {
+      expect(text, isNot(contains('จะติดต่อ')));
+      expect(text, isNot(contains('ติดต่อกลับ')));
+    }
   });
 }

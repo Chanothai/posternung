@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:posternung/core/catalog/order_payment_status.dart';
 import 'package:posternung/core/catalog/order_status.dart';
 import 'package:posternung/features/payment/presentation/payment_view_kind.dart';
 
@@ -9,11 +10,13 @@ void main() {
     OrderStatus? status = OrderStatus.awaitingPayment,
     bool overdue = false,
     bool hasBank = true,
+    OrderPaymentStatus? payment,
   }) => paymentViewKindOf(
     orderPaymentFixture(
       status: status,
       isPaymentOverdue: overdue,
       bankTransfer: hasBank ? bankSetA : null,
+      paymentStatus: payment,
     ),
   );
 
@@ -48,7 +51,6 @@ void main() {
       OrderStatus.awaitingShipment,
       OrderStatus.shipped,
       OrderStatus.completed,
-      OrderStatus.cancelled,
       OrderStatus.disputed,
       OrderStatus.refunded,
       null,
@@ -60,5 +62,49 @@ void main() {
         reason: '$status overdue',
       );
     }
+  });
+
+  test('CANCELLED is "rejected" only when the PAYMENT says REJECTED — any '
+      'other payment state (or none) is "other" and must not say rejected', () {
+    expect(
+      kind(status: OrderStatus.cancelled, payment: OrderPaymentStatus.rejected),
+      PaymentViewKind.rejected,
+    );
+    for (final payment in [
+      null,
+      OrderPaymentStatus.awaiting,
+      OrderPaymentStatus.claimed,
+      OrderPaymentStatus.verified,
+    ]) {
+      expect(
+        kind(status: OrderStatus.cancelled, payment: payment),
+        PaymentViewKind.other,
+        reason: '$payment',
+      );
+    }
+  });
+
+  test('a REJECTED payment on a status that is not CANCELLED repaints '
+      'nothing (REFUNDED wins, same as the order list)', () {
+    expect(
+      kind(status: OrderStatus.refunded, payment: OrderPaymentStatus.rejected),
+      PaymentViewKind.other,
+    );
+    expect(
+      kind(
+        status: OrderStatus.awaitingPayment,
+        payment: OrderPaymentStatus.rejected,
+      ),
+      PaymentViewKind.pending,
+    );
+  });
+
+  test('🔴 the claim button exists on exactly two faces — payable and '
+      'overdue (A12-D3) — closed over every kind', () {
+    final allowed = {
+      for (final k in PaymentViewKind.values)
+        if (paymentCanClaim(k)) k,
+    };
+    expect(allowed, {PaymentViewKind.pending, PaymentViewKind.overdue});
   });
 }

@@ -4,6 +4,7 @@ import '../../../../core/network/api_client.dart';
 import '../../data/datasources/payment_remote_data_source.dart';
 import '../../data/repositories/payment_repository_impl.dart';
 import '../../domain/repositories/payment_repository.dart';
+import '../../domain/usecases/claim_order_payment.dart';
 import '../../domain/usecases/get_order_payment.dart';
 
 final Provider<PaymentRemoteDataSource> paymentRemoteDataSourceProvider =
@@ -20,6 +21,11 @@ final Provider<PaymentRepository> paymentRepositoryProvider =
 final Provider<GetOrderPayment> getOrderPaymentProvider =
     Provider<GetOrderPayment>(
       (ref) => GetOrderPayment(ref.watch(paymentRepositoryProvider)),
+    );
+
+final Provider<ClaimOrderPayment> claimOrderPaymentProvider =
+    Provider<ClaimOrderPayment>(
+      (ref) => ClaimOrderPayment(ref.watch(paymentRepositoryProvider)),
     );
 
 /// Makes the `Stopwatch` each answer is anchored on. A provider only so a

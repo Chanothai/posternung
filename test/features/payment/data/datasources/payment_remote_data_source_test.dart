@@ -265,4 +265,168 @@ void main() {
       });
     },
   );
+
+  group('claimOrderPayment — POST /orders/{id}/payment/claim', () {
+    void stubPost(Future<Response<Map<String, dynamic>>> Function() answer) =>
+        when(
+          () => dio.post<Map<String, dynamic>>(any(), data: any(named: 'data')),
+        ).thenAnswer((_) => answer());
+
+    void stubPostThrow(Object error) => when(
+      () => dio.post<Map<String, dynamic>>(any(), data: any(named: 'data')),
+    ).thenThrow(error);
+
+    Response<Map<String, dynamic>> claimed({
+      Map<String, List<String>>? headers,
+    }) => Response(
+      data: orderPaymentJson(
+        status: 'PAYMENT_REVIEW',
+        paymentStatus: 'CLAIMED',
+        bankTransfer: null,
+      ),
+      headers: Headers.fromMap(headers ?? {}),
+      requestOptions: RequestOptions(path: '/'),
+    );
+
+    test('POSTs to …/payment/claim with the id encoded, and sends NO body '
+        '(the buyer asserts nothing — A12-D1)', () async {
+      stubPost(() async => claimed());
+
+      await dataSource.claimOrderPayment(_orderId);
+
+      final captured = verify(
+        () => dio.post<Map<String, dynamic>>(
+          captureAny(),
+          data: captureAny(named: 'data'),
+        ),
+      ).captured;
+      expect(captured[0], '/api/v1/orders/$_orderId/payment/claim');
+      expect(captured[1], isNull);
+      verifyNever(() => dio.get<Map<String, dynamic>>(any()));
+    });
+
+    test('🔴 a crafted id cannot add segments or a query to the claim '
+        'either', () async {
+      stubPost(() async => claimed());
+      await dataSource.claimOrderPayment('../x?y=1');
+      final path =
+          verify(
+                () => dio.post<Map<String, dynamic>>(
+                  captureAny(),
+                  data: any(named: 'data'),
+                ),
+              ).captured.single
+              as String;
+      expect(path, '/api/v1/orders/..%2Fx%3Fy%3D1/payment/claim');
+      expect(Uri.parse(path).hasQuery, isFalse);
+    });
+
+    test('the answer is parsed like the GET: payment_status, no account, and '
+        'the Date header is the server clock', () async {
+      stubPost(
+        () async => claimed(
+          headers: {
+            'date': ['Fri, 25 Dec 2026 12:31:00 GMT'],
+          },
+        ),
+      );
+      final model = await dataSource.claimOrderPayment(_orderId);
+      expect(model.status, 'PAYMENT_REVIEW');
+      expect(model.paymentStatus, 'CLAIMED');
+      expect(model.bankTransfer, isNull);
+      expect(model.serverReceivedAt, DateTime.utc(2026, 12, 25, 12, 31));
+    });
+
+    for (final entry in {
+      404: 'ORDER_NOT_FOUND',
+      409: 'ORDER_TRANSITION_NOT_ALLOWED',
+      429: 'PAYMENT_CLAIM_RATE_LIMITED',
+    }.entries) {
+      test('${entry.key} keeps its code ${entry.value}', () {
+        stubPostThrow(
+          _dioError(
+            entry.key,
+            data: {
+              'error_code': entry.value,
+              'message': 'ข้อความจากร้าน',
+              'details': null,
+            },
+          ),
+        );
+        expect(
+          () => dataSource.claimOrderPayment(_orderId),
+          throwsA(
+            isA<OrderException>().having((e) => e.code, 'code', entry.value),
+          ),
+        );
+      });
+    }
+
+    test('🔴 AC-8: a `details` row echoing the account never reaches the '
+        'exception on the claim path either', () async {
+      stubPostThrow(
+        _dioError(
+          409,
+          data: {
+            'error_code': 'ORDER_TRANSITION_NOT_ALLOWED',
+            'message': 'เปลี่ยนสถานะไม่ได้',
+            'details': [
+              {'field': 'bank_transfer', 'message': bankSetA.accountNo},
+            ],
+          },
+        ),
+      );
+      Object? caught;
+      try {
+        await dataSource.claimOrderPayment(_orderId);
+      } catch (e) {
+        caught = e;
+      }
+      final e = caught as OrderException;
+      expect(e.debugDetail, isNull);
+      expect('$e', isNot(contains(bankSetA.accountNo)));
+      expect(e.validationFields, isEmpty);
+    });
+
+    test('no response -> network_error; non-envelope 5xx -> server_error', () {
+      stubPostThrow(
+        DioException.connectionError(
+          requestOptions: RequestOptions(path: '/'),
+          reason: 'refused',
+        ),
+      );
+      expect(
+        () => dataSource.claimOrderPayment(_orderId),
+        throwsA(
+          isA<OrderException>().having((e) => e.code, 'code', 'network_error'),
+        ),
+      );
+      stubPostThrow(_dioError(502, data: '<html>bad gateway</html>'));
+      expect(
+        () => dataSource.claimOrderPayment(_orderId),
+        throwsA(
+          isA<OrderException>().having((e) => e.code, 'code', 'server_error'),
+        ),
+      );
+    });
+
+    test('a 200 body that does not parse -> the fixed code, no error text', () {
+      stubPost(
+        () async => Response(
+          data: {...orderPaymentJson(), 'total_amount': 1},
+          requestOptions: RequestOptions(path: '/'),
+        ),
+      );
+      expect(
+        () => dataSource.claimOrderPayment(_orderId),
+        throwsA(
+          isA<OrderException>().having(
+            (e) => e.code,
+            'code',
+            'payment_remote_guard_unexpected',
+          ),
+        ),
+      );
+    });
+  });
 }

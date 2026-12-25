@@ -1,9 +1,10 @@
 // SCR-08 C1 — every state of the payment page, under the app's real theme
 // (`routedApp` installs `AppTheme.dark()`).
 //
-// Closed-world on purpose (test-quality §4): the page has exactly one kind of
-// thing to press — copy buttons — plus the back button and, on a failed load,
-// retry. A "ฉันโอนแล้ว" button is not here yet and a test says so.
+// Closed-world on purpose (test-quality §4): the page has copy buttons, the
+// back button, retry on a failed load, and — only on the payable and overdue
+// faces — "ฉันโอนแล้ว". The claim's own behaviour is in
+// `order_payment_claim_screen_test.dart`.
 
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -215,23 +216,25 @@ void main() {
         await tester.pump(const Duration(seconds: 1));
       }
 
+      final orderNoButton = copyButton(AppStrings.ordersCopyOrderNoTooltip);
+      await tester.ensureVisible(orderNoButton);
+      await tester.tap(orderNoButton);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 1));
       await copy(AppStrings.paymentFieldBank);
       await copy(AppStrings.paymentFieldAccountName);
       await copy(AppStrings.paymentFieldAccountNo);
       await copy(AppStrings.paymentFieldPromptPay);
       await copy(AppStrings.paymentFieldAmount);
-      final orderNoButton = copyButton(AppStrings.ordersCopyOrderNoTooltip);
-      await tester.ensureVisible(orderNoButton);
-      await tester.tap(orderNoButton);
-      await tester.pump();
 
       expect(probe.copied, [
+        'PN-261225-0001',
         bankSetA.bankName,
         bankSetA.accountName,
         '1111111111', // not 111-1-11111-1
         '0000000000', // not 000-000-0000
         '1250.00', // not ฿1,250.00
-        'PN-261225-0001',
       ]);
       await tester.pump(const Duration(seconds: 5));
     });
@@ -244,8 +247,8 @@ void main() {
     });
 
     testWidgets('AC-1 (negative): no card form, no method picker, no QR, no '
-        'dollar, no "I have paid" button, and nothing to press but copy and '
-        'back', (tester) async {
+        'dollar, no upload — and the one button is "ฉันโอนแล้ว" (the rest is '
+        'copy and back)', (tester) async {
       harness.answerWith(orderPaymentFixture());
       await pump(tester);
 
@@ -253,9 +256,18 @@ void main() {
       expect(find.byType(TextFormField), findsNothing);
       expect(find.byType(Radio), findsNothing);
       expect(find.byType(Switch), findsNothing);
-      expect(find.byType(ElevatedButton), findsNothing);
+      // 🔴 exactly one real button: "ฉันโอนแล้ว". No upload, no second CTA.
+      expect(find.byType(ElevatedButton), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ElevatedButton),
+          matching: find.text(AppStrings.paymentClaimCta),
+        ),
+        findsOneWidget,
+      );
       expect(find.byType(OutlinedButton), findsNothing);
       expect(find.byType(TextButton), findsNothing);
+      expect(find.byType(FilledButton), findsNothing);
       for (final word in [
         'QR',
         'บัตร',
@@ -263,7 +275,9 @@ void main() {
         'Stripe',
         'TrueMoney',
         r'$',
-        'ฉันโอนแล้ว',
+        'สลิป',
+        'อัปโหลด',
+        'แนบ',
       ]) {
         expect(find.textContaining(word), findsNothing, reason: word);
       }

@@ -344,6 +344,19 @@ void main() {
         byName['orderPaymentViewModelProvider']?.ctorClass,
         'OrderPaymentViewModel',
       );
+      // C2: the claim button's state is a third stateful provider on the page.
+      expect(
+        byName['orderPaymentClaimViewModelProvider']?.mods,
+        '.autoDispose.family',
+      );
+      expect(
+        byName['orderPaymentClaimViewModelProvider']?.ctorClass,
+        'OrderPaymentClaimViewModel',
+      );
+      expect(
+        _keepAliveAllowlist.keys,
+        isNot(contains('orderPaymentClaimViewModelProvider')),
+      );
       expect(byName['paymentCountdownProvider']?.mods, '.autoDispose.family');
       expect(byName['paymentAppForegroundProvider']?.mods, '.autoDispose');
       expect(

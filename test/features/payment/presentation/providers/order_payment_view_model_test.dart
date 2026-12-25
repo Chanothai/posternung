@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:posternung/core/catalog/order_payment_status.dart';
+import 'package:posternung/core/catalog/order_status.dart';
 import 'package:posternung/core/error/order_exception.dart';
 import 'package:posternung/features/payment/domain/entities/order_payment.dart';
 import 'package:posternung/features/payment/presentation/providers/order_payment_view_model.dart';
@@ -204,6 +206,213 @@ void main() {
       asks[1].complete(orderPaymentFixture(bankTransfer: bankSetB));
       await b;
       expect(account(), bankSetB.accountNo);
+    });
+  });
+
+  group('claim()', () {
+    late ProviderContainer container;
+    late ProviderSubscription<AsyncValue<OrderPaymentSnapshot>> sub;
+    late OrderPaymentViewModel vm;
+
+    Future<void> start() async {
+      container = harness.container();
+      sub = container.listen(orderPaymentViewModelProvider('o1'), (_, _) {});
+      await container.read(orderPaymentViewModelProvider('o1').future);
+      vm = container.read(orderPaymentViewModelProvider('o1').notifier);
+    }
+
+    test('200: the claim\'s own answer is the page — no second GET — and it '
+        'carries a NEW stopwatch', () async {
+      harness.answerWith(orderPaymentFixture());
+      harness.claimAnswerWith(claimedFixture());
+      await start();
+      final before = harness.clocks.length;
+
+      expect(await vm.claim(), PaymentClaimOutcome.applied);
+
+      final payment = sub.read().value!.payment;
+      expect(payment.status, OrderStatus.paymentReview);
+      expect(payment.paymentStatus, OrderPaymentStatus.claimed);
+      expect(payment.bankTransfer, isNull);
+      expect(harness.calls, 1, reason: 'no GET after the claim');
+      expect(harness.claimCalls, 1);
+      expect(harness.clocks.length, before + 1);
+      expect(sub.read().value!.stopwatch, same(harness.clock));
+    });
+
+    test('🔴 a GET sent BEFORE the claim whose answer lands AFTER it cannot '
+        'pull the page back to "pay now"', () async {
+      final asks = <Completer<OrderPayment>>[];
+      var n = 0;
+      harness.answer(() {
+        if (n++ == 0) return Future.value(orderPaymentFixture());
+        final c = Completer<OrderPayment>();
+        asks.add(c);
+        return c.future;
+      });
+      harness.claimAnswerWith(claimedFixture());
+      await start();
+
+      final reloading = vm.refresh(); // the GET: sent first, slow
+      await vm.claim(); // the claim: sent second, answers first
+      expect(sub.read().value!.payment.status, OrderStatus.paymentReview);
+
+      asks[0].complete(orderPaymentFixture()); // the stale "pay now"
+      await reloading;
+
+      final payment = sub.read().value!.payment;
+      expect(payment.status, OrderStatus.paymentReview);
+      expect(payment.bankTransfer, isNull);
+    });
+
+    test('a GET sent while the claim is on its way and answered after it is '
+        'dropped as well (it may predate the claim on the server)', () async {
+      final claim = Completer<OrderPayment>();
+      final asks = <Completer<OrderPayment>>[];
+      var n = 0;
+      harness.answer(() {
+        if (n++ == 0) return Future.value(orderPaymentFixture());
+        final c = Completer<OrderPayment>();
+        asks.add(c);
+        return c.future;
+      });
+      harness.claimAnswer(() => claim.future);
+      await start();
+
+      final claiming = vm.claim();
+      final reloading = vm.refresh(); // sent after the claim, before its answer
+      claim.complete(claimedFixture());
+      await claiming;
+      asks[0].complete(orderPaymentFixture());
+      await reloading;
+
+      expect(sub.read().value!.payment.status, OrderStatus.paymentReview);
+    });
+
+    test('a GET sent AFTER the claim\'s answer is a real newer answer and '
+        'wins', () async {
+      harness.answerWith(orderPaymentFixture());
+      harness.claimAnswerWith(claimedFixture());
+      await start();
+      await vm.claim();
+
+      harness.answerWith(
+        orderPaymentFixture(
+          status: OrderStatus.awaitingShipment,
+          paymentStatus: OrderPaymentStatus.verified,
+          bankTransfer: null,
+        ),
+      );
+      await vm.refresh();
+      expect(sub.read().value!.payment.status, OrderStatus.awaitingShipment);
+    });
+
+    test('a claim answer that lands after a NEWER read already showed '
+        'something is dropped — the newer read is the truth', () async {
+      final claim = Completer<OrderPayment>();
+      var reads = 0;
+      harness.answer(() async {
+        reads++;
+        return reads == 1
+            ? orderPaymentFixture()
+            : orderPaymentFixture(
+                status: OrderStatus.awaitingShipment,
+                paymentStatus: OrderPaymentStatus.verified,
+                bankTransfer: null,
+              );
+      });
+      harness.claimAnswer(() => claim.future);
+      await start();
+
+      final claiming = vm.claim(); // sent first, slow
+      await vm.refresh(); // sent second, answered first: the shop verified
+      expect(sub.read().value!.payment.status, OrderStatus.awaitingShipment);
+
+      claim.complete(claimedFixture()); // "under review" — already history
+      expect(await claiming, PaymentClaimOutcome.applied);
+
+      expect(sub.read().value!.payment.status, OrderStatus.awaitingShipment);
+    });
+
+    test('🔴 409: asks again and shows what the order REALLY is', () async {
+      var reads = 0;
+      harness.answer(() async {
+        reads++;
+        return reads == 1
+            ? orderPaymentFixture()
+            : orderPaymentFixture(
+                status: OrderStatus.cancelled,
+                bankTransfer: null,
+              );
+      });
+      harness.claimFails('ORDER_TRANSITION_NOT_ALLOWED');
+      await start();
+
+      expect(await vm.claim(), PaymentClaimOutcome.reloaded);
+
+      expect(harness.calls, 2, reason: 'the reload');
+      expect(sub.read().value!.payment.status, OrderStatus.cancelled);
+    });
+
+    test('404: the page goes to "not found" and keeps no account in view '
+        'logic (the error wins)', () async {
+      harness.answerWith(orderPaymentFixture());
+      harness.claimFails('ORDER_NOT_FOUND');
+      await start();
+
+      expect(await vm.claim(), PaymentClaimOutcome.notFound);
+
+      expect(sub.read().hasError, isTrue);
+      expect((sub.read().error as OrderException).code, 'ORDER_NOT_FOUND');
+      expect(harness.calls, 1, reason: 'no reload for a 404');
+    });
+
+    test('429: reported, the page is untouched, nothing is reloaded', () async {
+      harness.answerWith(orderPaymentFixture());
+      harness.claimFails('PAYMENT_CLAIM_RATE_LIMITED');
+      await start();
+      final before = sub.read().value;
+
+      expect(await vm.claim(), PaymentClaimOutcome.rateLimited);
+
+      expect(sub.read().value, same(before));
+      expect(sub.read().hasError, isFalse);
+      expect(harness.calls, 1);
+    });
+
+    test('network failure and 5xx: "failed", the page is untouched', () async {
+      harness.answerWith(orderPaymentFixture());
+      await start();
+      final before = sub.read().value;
+      for (final code in ['network_error', 'server_error', 'unknown_error']) {
+        harness.claimFails(code);
+        expect(await vm.claim(), PaymentClaimOutcome.failed, reason: code);
+      }
+      expect(sub.read().value, same(before));
+      expect(sub.read().hasError, isFalse);
+    });
+
+    test(
+      'an exception that is not an OrderException is "failed" too',
+      () async {
+        harness.answerWith(orderPaymentFixture());
+        harness.claimAnswer(() async => throw StateError('boom'));
+        await start();
+        expect(await vm.claim(), PaymentClaimOutcome.failed);
+      },
+    );
+
+    test('pressing again after a failure sends a second claim (it is safe — '
+        'A12-D2) and can succeed', () async {
+      harness.answerWith(orderPaymentFixture());
+      harness.claimFails('network_error');
+      await start();
+      expect(await vm.claim(), PaymentClaimOutcome.failed);
+
+      harness.claimAnswerWith(claimedFixture());
+      expect(await vm.claim(), PaymentClaimOutcome.applied);
+      expect(harness.claimCalls, 2);
+      expect(sub.read().value!.payment.status, OrderStatus.paymentReview);
     });
   });
 }

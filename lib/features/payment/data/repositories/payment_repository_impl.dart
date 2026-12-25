@@ -21,4 +21,17 @@ class PaymentRepositoryImpl implements PaymentRepository {
       throw const OrderException(code: 'payment_repo_get_unexpected');
     }
   }
+
+  @override
+  Future<OrderPayment> claimOrderPayment(String orderId) async {
+    try {
+      final model = await _remoteDataSource.claimOrderPayment(orderId);
+      return model.toEntity();
+    } on OrderException {
+      rethrow;
+    } catch (_) {
+      // Dropped on purpose, same as above.
+      throw const OrderException(code: 'payment_repo_claim_unexpected');
+    }
+  }
 }

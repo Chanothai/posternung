@@ -21,3 +21,18 @@ bool isOrderNotFound(Object? error) =>
 bool isPaymentDestinationNotConfigured(Object? error) =>
     error is OrderException &&
     error.code == paymentDestinationNotConfiguredCode;
+
+/// The claim was refused because it came too often (429, per user —
+/// `ADR-0035` A12-D5).
+const String paymentClaimRateLimitedCode = 'PAYMENT_CLAIM_RATE_LIMITED';
+
+/// The order is not in a state a claim can move (409) — cancelled, verified,
+/// … — so what the buyer sees must come from a fresh read, not from this
+/// answer.
+const String orderTransitionNotAllowedCode = 'ORDER_TRANSITION_NOT_ALLOWED';
+
+bool isPaymentClaimRateLimited(Object? error) =>
+    error is OrderException && error.code == paymentClaimRateLimitedCode;
+
+bool isOrderTransitionNotAllowed(Object? error) =>
+    error is OrderException && error.code == orderTransitionNotAllowedCode;

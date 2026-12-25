@@ -1,3 +1,4 @@
+import '../../../../core/catalog/order_payment_status.dart';
 import '../../../../core/catalog/order_status.dart';
 import 'bank_transfer_details.dart';
 
@@ -16,6 +17,8 @@ class OrderPayment {
     required this.totalAmount,
     required this.paymentDueAt,
     required this.isPaymentOverdue,
+    required this.paymentStatus,
+    required this.cancellationReason,
     required this.bankTransfer,
     required this.serverReceivedAt,
   });
@@ -31,6 +34,14 @@ class OrderPayment {
   final String totalAmount;
   final DateTime? paymentDueAt;
   final bool isPaymentOverdue;
+
+  /// Status of the order's latest payment row. `null` = never claimed, or a
+  /// value this build does not know (`ADR-0035` A12-D4).
+  final OrderPaymentStatus? paymentStatus;
+
+  /// Why the order was cancelled, in the shop's own words — shown to the
+  /// buyer **exactly as sent** when the payment was rejected (A7-D2).
+  final String? cancellationReason;
 
   /// `null` = the server is not showing an account for this order (every
   /// status but a not-yet-overdue `AWAITING_PAYMENT` — `ADR-0035` A11-D4 —

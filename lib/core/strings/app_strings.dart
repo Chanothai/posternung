@@ -420,9 +420,8 @@ abstract final class AppStrings {
   /// "ยอด" — under the amount.
   static const String paymentAmountHint = 'กรุณาโอนให้ตรงยอดนี้';
 
-  /// "หมดเวลา". 🔴 Names a "ฉันโอนแล้ว" button this slice does not have yet —
-  /// the page has no way in until the claim slice (C2) lands, so no buyer
-  /// can read it before the button exists.
+  /// "หมดเวลา". Names the "ฉันโอนแล้ว" button ([paymentClaimCta]), which the
+  /// overdue face shows (`ADR-0035` A12-D3).
   static const String paymentOverdueNotice =
       'หมดเวลาชำระแล้ว กรุณาอย่าโอนเงิน · '
       'หากโอนไปแล้ว กด "ฉันโอนแล้ว" หรือติดต่อ LINE $supportLineId';
@@ -437,13 +436,22 @@ abstract final class AppStrings {
       'โปสเตอร์ใบนี้ยังถูกกันไว้ให้คุณระหว่างรอตรวจสอบ · '
       'ส่งสลิปให้ร้านได้ทาง LINE $supportLineId';
 
+  /// "ปุ่มแจ้งโอน".
+  static const String paymentClaimCta = 'ฉันโอนแล้ว';
+
+  /// "กดถี่เกินไป" — the 429 on the claim.
+  static const String paymentClaimRateLimited = 'คุณกดถี่เกินไป กรุณารอสักครู่';
+
   // Not in the owner's approved list — labels and titles this screen cannot
-  // do without. Listed in the SCR-08 C1 report for approval.
+  // do without. Listed in the SCR-08 reports for approval.
+
+  /// The claim did not go through (network, 5xx). Pressing again is safe.
+  static const String paymentClaimFailed = 'แจ้งโอนไม่สำเร็จ กรุณาลองอีกครั้ง';
+
   static const String paymentTitle = 'ชำระเงิน';
   static const String paymentCountdownLabel = 'เหลือเวลาชำระเงิน';
 
-  /// ⚠️ Not yet owner-approved (`ADR-0035` A12-D6, after critic round 1) —
-  /// the wording the coordinator gave to use until it is.
+  /// "กำลังตรวจสอบ" — owner-approved at GATE 2 (`ADR-0035` A12-D6).
   static const String paymentCheckingNotice =
       'กำลังตรวจสอบสถานะการชำระเงิน กรุณาอย่าเพิ่งโอนเงิน';
   static const String paymentUpdatingLabel = 'กำลังอัปเดตข้อมูล';

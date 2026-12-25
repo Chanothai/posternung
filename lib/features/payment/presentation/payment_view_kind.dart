@@ -1,3 +1,4 @@
+import '../../../core/catalog/order_payment_status.dart';
 import '../../../core/catalog/order_status.dart';
 import '../domain/entities/order_payment.dart';
 
@@ -17,6 +18,12 @@ enum PaymentViewKind {
   /// `PAYMENT_REVIEW`.
   review,
 
+  /// `CANCELLED` **and** the payment says `REJECTED` — the shop looked at
+  /// the claim and said no (`ADR-0035` A7-D2). A `CANCELLED` with any other
+  /// payment state is [other]: it must not tell the buyer their payment was
+  /// refused (A7 Alternatives #3).
+  rejected,
+
   /// Every other status, and a status this build does not know.
   other,
 }
@@ -34,5 +41,23 @@ PaymentViewKind paymentViewKindOf(OrderPayment payment) =>
             ? PaymentViewKind.notReady
             : PaymentViewKind.pending,
       OrderStatus.paymentReview => PaymentViewKind.review,
+      OrderStatus.cancelled =>
+        payment.paymentStatus == OrderPaymentStatus.rejected
+            ? PaymentViewKind.rejected
+            : PaymentViewKind.other,
       _ => PaymentViewKind.other,
     };
+
+/// 🔴 Where "ฉันโอนแล้ว" exists: a payable order, and one the server says is
+/// overdue — a buyer who transferred in time but pressed late must still be
+/// able to say so (`ADR-0035` A12-D3). Nowhere else: not on an unconfigured
+/// shop, not while under review, not once rejected (`BR-P10`), not on any
+/// other status. Closed on purpose — a new kind has no button until it is
+/// added here.
+bool paymentCanClaim(PaymentViewKind kind) => switch (kind) {
+  PaymentViewKind.pending || PaymentViewKind.overdue => true,
+  PaymentViewKind.notReady ||
+  PaymentViewKind.review ||
+  PaymentViewKind.rejected ||
+  PaymentViewKind.other => false,
+};

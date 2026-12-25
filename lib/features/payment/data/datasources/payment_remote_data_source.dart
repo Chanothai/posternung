@@ -6,7 +6,8 @@ import '../../../../core/utils/http_date.dart';
 import '../models/order_payment_model.dart';
 
 /// `GET /orders/{order_id}/payment` — read-only, the caller's own order (the
-/// buyer comes from the Bearer token). Maps every `DioException` to a domain
+/// buyer comes from the Bearer token) — and `POST …/payment/claim`, the
+/// buyer's "ฉันโอนแล้ว". Maps every `DioException` to a domain
 /// `OrderException`.
 ///
 /// 🔴 **No `logDebugDetail`, no `debugDetail`, anywhere in this file**
@@ -18,6 +19,13 @@ import '../models/order_payment_model.dart';
 /// `test/features/payment/payment_no_leak_test.dart` scans for the token.
 abstract class PaymentRemoteDataSource {
   Future<OrderPaymentModel> getOrderPayment(String orderId);
+
+  /// `POST /orders/{order_id}/payment/claim`. **No request body** — not the
+  /// amount, not a transfer time, not a file (`ADR-0035` A12-D1,
+  /// `ADR-0029` A2-D4): the server knows what the order costs. Answers with
+  /// the same shape as the GET; pressing twice is safe (A12-D2: 200, same
+  /// body, nothing new written).
+  Future<OrderPaymentModel> claimOrderPayment(String orderId);
 }
 
 class PaymentRemoteDataSourceImpl implements PaymentRemoteDataSource {
@@ -32,20 +40,35 @@ class PaymentRemoteDataSourceImpl implements PaymentRemoteDataSource {
   static String _orderPaymentPath(String orderId) =>
       '/api/v1/orders/${Uri.encodeComponent(orderId)}/payment';
 
+  static String _orderPaymentClaimPath(String orderId) =>
+      '${_orderPaymentPath(orderId)}/claim';
+
   @override
-  Future<OrderPaymentModel> getOrderPayment(String orderId) => _guard(() async {
-    final response = await _dio.get<Map<String, dynamic>>(
-      _orderPaymentPath(orderId),
-    );
-    // The `Date` header is the server's clock at the instant it answered —
-    // the only clock the countdown may be measured against. Dio lower-cases
-    // header names; `headers[...]` so a duplicated `Date` cannot throw.
-    return OrderPaymentModel.fromJson(response.data!).copyWith(
-      serverReceivedAt: tryParseHttpDate(
-        response.headers[_dateHeader]?.firstOrNull,
-      ),
-    );
-  });
+  Future<OrderPaymentModel> getOrderPayment(String orderId) => _guard(
+    () async => _parse(
+      await _dio.get<Map<String, dynamic>>(_orderPaymentPath(orderId)),
+    ),
+  );
+
+  @override
+  Future<OrderPaymentModel> claimOrderPayment(String orderId) => _guard(
+    // Deliberately no `data:` argument — the contract forbids a body here
+    // (`security-baseline` §4: the client asserts nothing about money). The
+    // test checks that `null` is what actually went out.
+    () async => _parse(
+      await _dio.post<Map<String, dynamic>>(_orderPaymentClaimPath(orderId)),
+    ),
+  );
+
+  // The `Date` header is the server's clock at the instant it answered —
+  // the only clock the countdown may be measured against. Dio lower-cases
+  // header names; `headers[...]` so a duplicated `Date` cannot throw.
+  OrderPaymentModel _parse(Response<Map<String, dynamic>> response) =>
+      OrderPaymentModel.fromJson(response.data!).copyWith(
+        serverReceivedAt: tryParseHttpDate(
+          response.headers[_dateHeader]?.firstOrNull,
+        ),
+      );
 
   Future<T> _guard<T>(Future<T> Function() action) async {
     try {

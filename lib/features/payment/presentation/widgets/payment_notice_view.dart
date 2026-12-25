@@ -17,12 +17,15 @@ import '../../../../core/widgets/orders_support_notice.dart';
 /// never shows an account number, an amount to transfer or anything that
 /// reads as an invitation to pay: the server has stopped offering the
 /// account (A11-D4) and this widget has nothing to show even if it wanted to.
+/// The only control it can carry is [action], handed in by the screen.
 class PaymentNoticeView extends StatelessWidget {
   const PaymentNoticeView({
     super.key,
     required this.orderNo,
     required this.status,
     this.message,
+    this.reason,
+    this.action,
   });
 
   /// `null` when the answer was a 503, which carries no order data.
@@ -35,10 +38,21 @@ class PaymentNoticeView extends StatelessWidget {
   /// plus the LINE notice is all there is to say.
   final String? message;
 
+  /// `cancellation_reason` of a rejected payment, **exactly as the shop wrote
+  /// it** — it is the text the buyer reads (`ADR-0035` A7-D2). Nothing is
+  /// translated, trimmed or summarised; `null` or blank shows nothing.
+  final String? reason;
+
+  /// The one thing the buyer can do on this face ("ฉันโอนแล้ว" on the overdue
+  /// page), drawn above the LINE notice. `null` = nothing to press.
+  final Widget? action;
+
   @override
   Widget build(BuildContext context) {
     final message = this.message;
     final orderNo = this.orderNo;
+    final reason = this.reason;
+    final action = this.action;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -65,6 +79,16 @@ class PaymentNoticeView extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           AppSectionCard(child: Text(message, style: AppTextStyles.statusBody)),
         ],
+        if (reason != null && reason.trim().isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          AppSectionCard(
+            child: Text(
+              '${AppStrings.ordersRejectedReasonPrefix}$reason',
+              style: AppTextStyles.statusBody,
+            ),
+          ),
+        ],
+        if (action != null) ...[const SizedBox(height: AppSpacing.lg), action],
         const SizedBox(height: AppSpacing.lg),
         // The screen already pads its content, so no second inset.
         const OrdersSupportNotice(margin: EdgeInsets.zero),

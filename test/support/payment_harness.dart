@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart' show addTearDown;
 import 'package:mocktail/mocktail.dart';
+import 'package:posternung/core/error/order_exception.dart';
 import 'package:posternung/features/payment/domain/entities/order_payment.dart';
 import 'package:posternung/features/payment/domain/repositories/payment_repository.dart';
 import 'package:posternung/features/payment/presentation/providers/payment_providers.dart';
@@ -35,6 +36,21 @@ class PaymentHarness {
         calls++;
         return next();
       });
+
+  /// How many times the claim endpoint was called.
+  int claimCalls = 0;
+
+  void claimAnswer(Future<OrderPayment> Function() next) =>
+      when(() => repository.claimOrderPayment(any())).thenAnswer((_) {
+        claimCalls++;
+        return next();
+      });
+
+  void claimAnswerWith(OrderPayment payment) =>
+      claimAnswer(() async => payment);
+
+  void claimFails(String code) =>
+      claimAnswer(() async => throw OrderException(code: code));
 
   void answerWith(OrderPayment payment) => answer(() async => payment);
 

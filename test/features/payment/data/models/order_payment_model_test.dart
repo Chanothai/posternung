@@ -1,8 +1,8 @@
 // SCR-08 — the DTO against `OrderPaymentResponse` / `BankTransferDetails`
-// (docs/api/openapi.yaml), field by field, including the keys the DTO must
-// NOT carry yet.
+// (docs/api/openapi.yaml), field by field: all nine keys, and no tenth.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:posternung/core/catalog/order_payment_status.dart';
 import 'package:posternung/core/catalog/order_status.dart';
 import 'package:posternung/features/payment/data/models/order_payment_model.dart';
 
@@ -19,6 +19,8 @@ void main() {
     expect(entity.totalAmount, isA<String>());
     expect(entity.paymentDueAt, DateTime.utc(2026, 12, 25, 13));
     expect(entity.isPaymentOverdue, isFalse);
+    expect(entity.paymentStatus, isNull);
+    expect(entity.cancellationReason, isNull);
     final bank = entity.bankTransfer!;
     expect(bank.bankName, bankSetA.bankName);
     expect(bank.accountName, bankSetA.accountName);
@@ -88,16 +90,60 @@ void main() {
     }
   });
 
-  test('keys the contract does not have yet (payment_status, '
-      'cancellation_reason — A12-D4, GATE 2) are ignored, not required', () {
-    final json = orderPaymentJson()
-      ..['payment_status'] = 'CLAIMED'
-      ..['cancellation_reason'] = 'x';
-    expect(() => OrderPaymentModel.fromJson(json), returnsNormally);
+  test('payment_status and cancellation_reason (A12-D4) land in the entity '
+      'with their own types; the reason is kept exactly as sent', () {
+    final e = OrderPaymentModel.fromJson(
+      orderPaymentJson(
+        status: 'CANCELLED',
+        bankTransfer: null,
+        paymentStatus: 'REJECTED',
+        cancellationReason: '  ยอดโอนไม่ตรง\nโปรดโอนใหม่  ',
+      ),
+    ).toEntity();
+    expect(e.status, OrderStatus.cancelled);
+    expect(e.paymentStatus, OrderPaymentStatus.rejected);
+    expect(e.cancellationReason, '  ยอดโอนไม่ตรง\nโปรดโอนใหม่  ');
+  });
+
+  test('every PaymentStatus value of the contract is read', () {
+    for (final entry in {
+      'AWAITING': OrderPaymentStatus.awaiting,
+      'CLAIMED': OrderPaymentStatus.claimed,
+      'VERIFIED': OrderPaymentStatus.verified,
+      'REJECTED': OrderPaymentStatus.rejected,
+    }.entries) {
+      expect(
+        OrderPaymentModel.fromJson(
+          orderPaymentJson(paymentStatus: entry.key),
+        ).toEntity().paymentStatus,
+        entry.value,
+        reason: entry.key,
+      );
+    }
+  });
+
+  test('a payment_status this build does not know degrades to null, it does '
+      'not throw — and a wire null is "never claimed"', () {
+    expect(
+      OrderPaymentModel.fromJson(
+        orderPaymentJson(paymentStatus: 'REFUNDED'),
+      ).toEntity().paymentStatus,
+      isNull,
+    );
+    expect(
+      OrderPaymentModel.fromJson(orderPaymentJson()).toEntity().paymentStatus,
+      isNull,
+    );
+  });
+
+  test('payment_status must be a string when present — a number is a contract '
+      'violation, not a value', () {
+    final json = orderPaymentJson()..['payment_status'] = 1;
+    expect(() => OrderPaymentModel.fromJson(json), throwsA(isA<TypeError>()));
   });
 
   test('the DTO reads no field the contract lacks: its wire keys are exactly '
-      'the contract\'s seven', () {
+      'the contract\'s nine', () {
     // `toJson` is generated from the same annotations as `fromJson`; its key
     // set is therefore the set of wire names the DTO knows.
     final keys = OrderPaymentModel.fromJson(orderPaymentJson()).toJson().keys;
@@ -108,6 +154,8 @@ void main() {
       'total_amount',
       'payment_due_at',
       'is_payment_overdue',
+      'payment_status',
+      'cancellation_reason',
       'bank_transfer',
     });
   });

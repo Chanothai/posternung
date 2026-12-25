@@ -18,6 +18,7 @@ import '../providers/order_payment_view_model.dart';
 import '../providers/payment_countdown_provider.dart';
 import '../state/order_payment_snapshot.dart';
 import '../widgets/payment_checking_view.dart';
+import '../widgets/payment_claim_section.dart';
 import '../widgets/payment_notice_view.dart';
 import '../widgets/payment_pending_view.dart';
 
@@ -25,9 +26,9 @@ import '../widgets/payment_pending_view.dart';
 /// transfer. Everything on it comes from `GET /orders/{order_id}/payment`
 /// (`ADR-0035` A11-D3/A12-D6); the route carries only the order id.
 ///
-/// This round shows the page and nothing that acts: there is no "ฉันโอนแล้ว"
-/// button yet (the claim endpoint is not in the contract), and nothing links
-/// here yet.
+/// The only thing here that acts is "ฉันโอนแล้ว" (`POST …/payment/claim`),
+/// and only on the two faces where [paymentCanClaim] holds — payable and
+/// overdue. Its state lives in `orderPaymentClaimViewModelProvider`.
 ///
 /// 🔴 Coming back to the app reloads, always (A12-D6): the answer on screen
 /// may be an hour old and the server — not this widget — says whether the
@@ -148,11 +149,14 @@ class _OrderPaymentScreenState extends ConsumerState<OrderPaymentScreen>
     final kind = paymentViewKindOf(payment);
     final display = orderDisplayStatusOf(
       status: payment.status,
-      // `payment_status` is not in the contract yet (A12-D4, GATE 2) — so a
-      // `CANCELLED` order reads as plain "ยกเลิกแล้ว", never "rejected".
-      paymentStatus: null,
+      paymentStatus: payment.paymentStatus,
       isPaymentOverdue: payment.isPaymentOverdue,
     );
+    // 🔴 One decision for every face: [paymentCanClaim] says whether the
+    // button exists here, and each face below just places what it is given.
+    final Widget? claim = paymentCanClaim(kind)
+        ? PaymentClaimSection(orderId: widget.orderId)
+        : null;
     return switch (kind) {
       PaymentViewKind.pending => _scrollable(
         Consumer(
@@ -162,10 +166,19 @@ class _OrderPaymentScreenState extends ConsumerState<OrderPaymentScreen>
             if (clock.checking) {
               return PaymentCheckingView(onRetry: () => _notifier.refresh());
             }
-            return PaymentPendingView(
-              payment: payment,
-              bank: payment.bankTransfer!,
-              remaining: clock.remaining,
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PaymentPendingView(
+                  payment: payment,
+                  bank: payment.bankTransfer!,
+                  remaining: clock.remaining,
+                ),
+                if (claim != null) ...[
+                  const SizedBox(height: AppSpacing.xl),
+                  claim,
+                ],
+              ],
             );
           },
         ),
@@ -175,6 +188,7 @@ class _OrderPaymentScreenState extends ConsumerState<OrderPaymentScreen>
           orderNo: payment.orderNo,
           status: display,
           message: AppStrings.paymentOverdueNotice,
+          action: claim,
         ),
       ),
       PaymentViewKind.notReady => _scrollable(
@@ -182,6 +196,7 @@ class _OrderPaymentScreenState extends ConsumerState<OrderPaymentScreen>
           orderNo: payment.orderNo,
           status: display,
           message: AppStrings.paymentNotConfiguredNotice,
+          action: claim,
         ),
       ),
       PaymentViewKind.review => _scrollable(
@@ -189,10 +204,23 @@ class _OrderPaymentScreenState extends ConsumerState<OrderPaymentScreen>
           orderNo: payment.orderNo,
           status: display,
           message: AppStrings.paymentReviewNotice,
+          action: claim,
+        ),
+      ),
+      PaymentViewKind.rejected => _scrollable(
+        PaymentNoticeView(
+          orderNo: payment.orderNo,
+          status: display,
+          reason: payment.cancellationReason,
+          action: claim,
         ),
       ),
       PaymentViewKind.other => _scrollable(
-        PaymentNoticeView(orderNo: payment.orderNo, status: display),
+        PaymentNoticeView(
+          orderNo: payment.orderNo,
+          status: display,
+          action: claim,
+        ),
       ),
     };
   }
