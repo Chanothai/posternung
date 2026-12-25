@@ -55,7 +55,8 @@ const Map<String, String> _keepAliveAllowlist = {
       'OtpFlowObserver on pop (ADR-0018 Amendment 2)',
   'checkoutFlowProvider':
       'must outlive the poster screen so a late reserve response is '
-      'reconciled (ADR-0037 A5-D5); cleared by CheckoutFlowObserver on pop',
+      'reconciled (ADR-0037 A5-D5); cleared by CheckoutFlowObserver on pop and '
+      'on sign-out (A7-D3), so it carries no buyer data to the next user',
   'reservationCountdownProvider':
       'derived from checkoutFlowProvider; reads Duration.zero once that flow '
       'is cleared',
@@ -331,6 +332,45 @@ void main() {
       expect(
         byName['reserveListingViewModelProvider']?.mods,
         '.autoDispose.family',
+      );
+      // SCR-08: the payment page holds the shop's bank account in memory —
+      // both providers must be `.autoDispose.family`, with no allowlist entry
+      // (the allowlist above deliberately has none for them), and the view
+      // model must be linked to its class so rule 2 scans it.
+      expect(
+        byName['orderPaymentViewModelProvider']?.mods,
+        '.autoDispose.family',
+      );
+      expect(
+        byName['orderPaymentViewModelProvider']?.ctorClass,
+        'OrderPaymentViewModel',
+      );
+      // C2: the claim button's state is a third stateful provider on the page.
+      expect(
+        byName['orderPaymentClaimViewModelProvider']?.mods,
+        '.autoDispose.family',
+      );
+      expect(
+        byName['orderPaymentClaimViewModelProvider']?.ctorClass,
+        'OrderPaymentClaimViewModel',
+      );
+      expect(
+        _keepAliveAllowlist.keys,
+        isNot(contains('orderPaymentClaimViewModelProvider')),
+      );
+      expect(byName['paymentCountdownProvider']?.mods, '.autoDispose.family');
+      expect(byName['paymentAppForegroundProvider']?.mods, '.autoDispose');
+      expect(
+        byName['paymentCountdownProvider']?.ctorClass,
+        'PaymentCountdownNotifier',
+      );
+      expect(
+        _keepAliveAllowlist.keys,
+        isNot(contains('orderPaymentViewModelProvider')),
+      );
+      expect(
+        _keepAliveAllowlist.keys,
+        isNot(contains('paymentCountdownProvider')),
       );
       // plain AsyncNotifierProvider (allowlisted)
       expect(byName['authViewModelProvider']?.isAutoDispose, isFalse);

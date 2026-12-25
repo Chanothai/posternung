@@ -1,4 +1,4 @@
-import '../../../../core/catalog/order_status.dart';
+import 'order_status.dart';
 import 'order_payment_status.dart';
 
 /// What the buyer's order list calls an order — the six states of `ADR-0035`

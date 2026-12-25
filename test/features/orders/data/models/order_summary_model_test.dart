@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:posternung/core/catalog/order_status.dart';
 import 'package:posternung/features/orders/data/models/order_summary_model.dart';
 import 'package:posternung/features/orders/data/models/paginated_orders_model.dart';
-import 'package:posternung/features/orders/domain/entities/order_payment_status.dart';
+import 'package:posternung/core/catalog/order_payment_status.dart';
 
 import '../../../../support/orders_fixtures.dart';
 

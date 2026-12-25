@@ -38,32 +38,14 @@ class CheckoutOrderSummary extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.sm),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                AppStrings.checkoutSummaryProductPriceLabel,
-                style: AppTextStyles.cardSubtitle,
-              ),
-              Text(
-                formatThbPrice(poster.price),
-                style: AppTextStyles.cardSubtitle,
-              ),
-            ],
+          _SummaryRow(
+            label: AppStrings.checkoutSummaryProductPriceLabel,
+            value: formatThbPrice(poster.price),
           ),
           const SizedBox(height: AppSpacing.sm),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                AppStrings.checkoutSummaryShippingFeeLabel,
-                style: AppTextStyles.cardSubtitle,
-              ),
-              Text(
-                AppStrings.checkoutSummaryShippingFeeFree,
-                style: AppTextStyles.cardSubtitle,
-              ),
-            ],
+          const _SummaryRow(
+            label: AppStrings.checkoutSummaryShippingFeeLabel,
+            value: AppStrings.checkoutSummaryShippingFeeFree,
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
@@ -72,6 +54,35 @@ class CheckoutOrderSummary extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// One label/value line. Both sides may wrap: at a 320dp-wide screen with the
+/// system font at 2.0x a bare `Row` of two `Text`s overflows horizontally, so
+/// the label takes the room left over and the value is right-aligned in what
+/// it needs (`Flexible`, not `Expanded`, so a short value stays at the edge).
+class _SummaryRow extends StatelessWidget {
+  const _SummaryRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: Text(label, style: AppTextStyles.cardSubtitle)),
+        const SizedBox(width: AppSpacing.md),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: AppTextStyles.cardSubtitle,
+          ),
+        ),
+      ],
     );
   }
 }

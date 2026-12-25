@@ -18,10 +18,13 @@ abstract class CheckoutRemoteDataSource {
   /// (`ADR-0037` — see the contract's own description of this endpoint).
   Future<ReservationModel> reserveListing(String posterId);
 
-  /// `POST /orders`.
+  /// `POST /orders`. [termsVersion] is the `terms_version` the contract
+  /// requires (`ADR-0038`); no acceptance *time* is sent — the server
+  /// stamps its own.
   Future<OrderModel> createOrder({
     required String reservationId,
     required ShippingAddressModel shippingAddress,
+    required String termsVersion,
   });
 }
 
@@ -66,12 +69,14 @@ class CheckoutRemoteDataSourceImpl implements CheckoutRemoteDataSource {
   Future<OrderModel> createOrder({
     required String reservationId,
     required ShippingAddressModel shippingAddress,
+    required String termsVersion,
   }) => _guard(() async {
     final response = await _dio.post<Map<String, dynamic>>(
       _orders,
       data: {
         'reservation_id': reservationId,
         'shipping_address': shippingAddress.toJson(),
+        'terms_version': termsVersion,
       },
     );
     return OrderModel.fromJson(response.data!);

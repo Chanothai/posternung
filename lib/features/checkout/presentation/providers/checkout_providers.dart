@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/network/api_client.dart';
+import '../../../terms/presentation/providers/terms_providers.dart';
 import '../../data/datasources/checkout_remote_data_source.dart';
 import '../../data/repositories/checkout_repository_impl.dart';
 import '../../domain/repositories/checkout_repository.dart';
@@ -32,4 +33,12 @@ final Provider<ReserveListing> reserveListingProvider =
 
 final Provider<CreateOrder> createOrderProvider = Provider<CreateOrder>(
   (ref) => CreateOrder(ref.watch(checkoutRepositoryProvider)),
+);
+
+/// The terms version `POST /orders` carries (`ADR-0038` D3): the version of
+/// the **same** `termsDocumentProvider` document `/terms` renders, so the
+/// number sent is the number of the text the buyer could read. Nothing else
+/// in `lib/` may spell a version literal.
+final Provider<String> termsVersionProvider = Provider<String>(
+  (ref) => ref.watch(termsDocumentProvider).version,
 );

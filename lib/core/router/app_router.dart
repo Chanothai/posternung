@@ -17,8 +17,10 @@ import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/onboarding/presentation/onboarding_entry_gate.dart';
 import '../../features/orders/presentation/screens/orders_screen.dart';
 import '../../features/poster/presentation/screens/poster_detail_screen.dart';
+import '../../features/payment/presentation/screens/order_payment_screen.dart';
 import '../../features/privacy/presentation/screens/privacy_screen.dart';
 import '../../features/profile/presentation/screens/profile_screen.dart';
+import '../../features/terms/presentation/screens/terms_screen.dart';
 import 'app_routes.dart';
 import 'route_state_guard.dart';
 
@@ -119,6 +121,17 @@ final List<RouteBase> appRoutes = <RouteBase>[
         const AuthGate(builder: buildOrdersScreen),
   ),
   GoRoute(
+    path: AppRoutes.orderPaymentPath,
+    name: AppRoutes.orderPaymentName,
+    // Carries the order id in the path and nothing else — no `extra` (A12-D6).
+    // Behind `AuthGate`: a payment page for no signed-in buyer cannot exist.
+    builder: (BuildContext context, GoRouterState state) => AuthGate(
+      builder: (BuildContext context) => OrderPaymentScreen(
+        orderId: state.pathParameters[AppRoutes.orderIdParam]!,
+      ),
+    ),
+  ),
+  GoRoute(
     path: AppRoutes.profilePath,
     name: AppRoutes.profileName,
     builder: (BuildContext context, GoRouterState state) =>
@@ -150,6 +163,12 @@ final List<RouteBase> appRoutes = <RouteBase>[
     // route sits outside AuthGate.
     builder: (BuildContext context, GoRouterState state) =>
         const PrivacyScreen(),
+  ),
+  GoRoute(
+    path: AppRoutes.termsPath,
+    name: AppRoutes.termsName,
+    // Public, like `/privacy` — see AppRoutes.termsPath.
+    builder: (BuildContext context, GoRouterState state) => const TermsScreen(),
   ),
 ];
 

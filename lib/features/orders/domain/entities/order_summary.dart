@@ -1,5 +1,5 @@
 import '../../../../core/catalog/order_status.dart';
-import 'order_payment_status.dart';
+import '../../../../core/catalog/order_payment_status.dart';
 
 /// One row of `GET /orders` — what the buyer's order list needs, and nothing
 /// personal (no address, no seller/platform fields: `OrderListItem` carries

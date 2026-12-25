@@ -401,7 +401,80 @@ abstract final class AppStrings {
   static const String ordersPayByPrefix = 'โปรดชำระภายใน ';
   static const String ordersShippedProblemNote =
       'พบปัญหาเกี่ยวกับสินค้า ติดต่อ LINE $supportLineId '
-      'ภายใน 7 วันหลังจัดส่ง';
+      'ภายใน 7 วันหลังได้รับสินค้า';
+
+  // --- Payment (SCR-08 · `ADR-0035` A12 · `ADR-0029` A3) ---
+  // The six sentences below are the owner's approved wording
+  // (`docs/screens.yaml` SCR-08, 2026-12-25) — verbatim, separators
+  // included. `payment_wording_test.dart` pins each one against a literal
+  // copy of the registry text, so editing one here fails a test rather than
+  // drifting quietly.
+
+  /// "หลังสั่งซื้อ" — shown while the buyer can still pay.
+  static const String paymentHeldNotice =
+      'โปสเตอร์ใบนี้ถูกกันไว้ให้คุณแล้ว กรุณาชำระเงินภายในเวลาที่กำหนด';
+
+  /// "เลขคำสั่งซื้อ" — under the order number.
+  static const String paymentOrderNoHint = 'กรุณาใส่เลขนี้ในบันทึกช่วยจำตอนโอน';
+
+  /// "ยอด" — under the amount.
+  static const String paymentAmountHint = 'กรุณาโอนให้ตรงยอดนี้';
+
+  /// "หมดเวลา". Names the "ฉันโอนแล้ว" button ([paymentClaimCta]), which the
+  /// overdue face shows (`ADR-0035` A12-D3).
+  static const String paymentOverdueNotice =
+      'หมดเวลาชำระแล้ว กรุณาอย่าโอนเงิน · '
+      'หากโอนไปแล้ว กด "ฉันโอนแล้ว" หรือติดต่อ LINE $supportLineId';
+
+  /// "ยังไม่ตั้งบัญชี" — also what a `bank_transfer: null` on a still-payable
+  /// order says (the app has no account to show).
+  static const String paymentNotConfiguredNotice =
+      'ยังไม่พร้อมรับชำระเงิน กรุณาติดต่อร้าน';
+
+  /// "หลังแจ้งโอน" — an order in `PAYMENT_REVIEW`.
+  static const String paymentReviewNotice =
+      'โปสเตอร์ใบนี้ยังถูกกันไว้ให้คุณระหว่างรอตรวจสอบ · '
+      'ส่งสลิปให้ร้านได้ทาง LINE $supportLineId';
+
+  /// "ปุ่มแจ้งโอน".
+  static const String paymentClaimCta = 'ฉันโอนแล้ว';
+
+  /// "ทางเข้า" — the button to the payment page, after ordering and on an
+  /// order card that is still waiting for payment.
+  static const String paymentEntryCta = 'ไปชำระเงิน';
+
+  /// "กดถี่เกินไป" — the 429 on the claim.
+  static const String paymentClaimRateLimited = 'คุณกดถี่เกินไป กรุณารอสักครู่';
+
+  // Not in the owner's approved list — labels and titles this screen cannot
+  // do without. Listed in the SCR-08 reports for approval.
+
+  /// The claim did not go through (network, 5xx). Pressing again is safe.
+  static const String paymentClaimFailed = 'แจ้งโอนไม่สำเร็จ กรุณาลองอีกครั้ง';
+
+  static const String paymentTitle = 'ชำระเงิน';
+  static const String paymentCountdownLabel = 'เหลือเวลาชำระเงิน';
+
+  /// "กำลังตรวจสอบ" — owner-approved at GATE 2 (`ADR-0035` A12-D6).
+  static const String paymentCheckingNotice =
+      'กำลังตรวจสอบสถานะการชำระเงิน กรุณาอย่าเพิ่งโอนเงิน';
+  static const String paymentUpdatingLabel = 'กำลังอัปเดตข้อมูล';
+  static const String paymentFieldBank = 'ธนาคาร';
+  static const String paymentFieldAccountName = 'ชื่อบัญชี';
+  static const String paymentFieldAccountNo = 'เลขบัญชี';
+  static const String paymentFieldPromptPay = 'พร้อมเพย์';
+  static const String paymentFieldAmount = 'ยอดโอน';
+
+  /// Copy buttons read `คัดลอก` + field name, and confirm with the same plus
+  /// `แล้ว` — composed, so a new field cannot get one half and not the other.
+  static const String paymentCopyPrefix = 'คัดลอก';
+  static const String paymentCopiedSuffix = 'แล้ว';
+
+  static const String paymentErrorTitle = 'โหลดข้อมูลการชำระเงินไม่สำเร็จ';
+  static const String paymentNotFoundTitle = 'ไม่พบคำสั่งซื้อนี้';
+  static const String paymentNotFoundBody =
+      'กรุณากลับไปตรวจสอบรายการคำสั่งซื้อของคุณ';
+  static const String paymentNotFoundCta = 'ไปที่คำสั่งซื้อ';
 
   // --- Profile (SCR-07 B7) ---
   // `profilePhoneLoginLabel` is what a phone-authenticated user sees in
@@ -515,10 +588,30 @@ abstract final class AppStrings {
   static const String checkoutOrderCreatedOrderNoPrefix = 'เลขที่คำสั่งซื้อ ';
   static const String checkoutOrderCreatedBadge = 'รอชำระเงิน';
   static const String checkoutOrderCreatedBodyLine1 =
-      'โปสเตอร์ใบนี้ถูกกันไว้ให้คุณแล้ว · ขั้นตอนชำระเงินจะเปิดในรุ่นถัดไป';
+      'โปสเตอร์ใบนี้ถูกกันไว้ให้คุณแล้ว กรุณาชำระเงินภายในเวลาที่กำหนด';
   static const String checkoutOrderCreatedBodyLine2 =
       'คำสั่งซื้อนี้ยังไม่มีผลจนกว่าจะชำระเงิน';
   static const String checkoutOrderCreatedHomeCta = 'กลับหน้าแรก';
+
+  // --- Terms of sale (SCR-08 slice T, `ADR-0038`) ---
+  //
+  // 🔴 Owner-approved wording 2026-12-25 (`screens.yaml` SCR-08), used as
+  // written: [checkoutTermsCheckboxLabel], [termsBetaBadge],
+  // [checkoutErrorTermsVersionMismatch]. The rest ([checkoutTermsLinkText],
+  // [checkoutTermsRequiredError], [termsPageTitle], [termsVersionLabelPrefix])
+  // is new UI wording, reported to the owner at the hand-off — change it only
+  // with them. The terms *body* is not here at all: it lives in
+  // `features/terms/presentation/terms_content.dart`.
+  static const String checkoutTermsCheckboxLabel =
+      'ฉันอ่านและยอมรับเงื่อนไขการซื้อขาย';
+  static const String termsBetaBadge = 'ฉบับทดลอง Closed Beta';
+  static const String checkoutErrorTermsVersionMismatch =
+      'เงื่อนไขการซื้อขายมีการปรับปรุง กรุณาอัปเดตแอปก่อนสั่งซื้อ';
+  static const String checkoutTermsLinkText = 'อ่านเงื่อนไขการซื้อขาย';
+  static const String checkoutTermsRequiredError =
+      'กรุณาติ๊กยอมรับเงื่อนไขการซื้อขายก่อนสั่งซื้อ';
+  static const String termsPageTitle = 'เงื่อนไขการซื้อขาย';
+  static const String termsVersionLabelPrefix = 'ฉบับที่ ';
 
   // --- Privacy (SCR-07 `ADR-0020` D11, Amendment 5 A5-D1/A5-D2) ---
   //

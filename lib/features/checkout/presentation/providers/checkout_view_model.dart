@@ -34,8 +34,8 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
 
   void _onCountdownExpired() {
     // `reservationCountdownProvider` also reaches `Duration.zero` when
-    // `checkoutFlowProvider` is *cleared* — `CheckoutFlowObserver.didPop`
-    // does exactly that on the way out of `/checkout`, and the countdown's
+    // `checkoutFlowProvider` is *cleared* — `CheckoutFlowObserver`
+    // (`didPop` or `didRemove`) does exactly that on the way out of `/checkout`, and the countdown's
     // `build()` returns `Duration.zero` immediately for a null flow rather
     // than winding down through 1-second ticks. That is a departure, not an
     // expiry: without this guard, popping (or going home) out of a
@@ -51,8 +51,9 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
     }
   }
 
-  /// Submits the order. A no-op if called from a terminal state
-  /// ([CheckoutOrderCreated]/[CheckoutReservationLost]) or with no flow open
+  /// Submits the order. A no-op if called while already submitting, from a
+  /// terminal state ([CheckoutOrderCreated]/[CheckoutReservationLost]) or with
+  /// no flow open
   /// — the screen disables the form in both cases, this is the backstop.
   ///
   /// If the provider is disposed while `POST /orders` is in flight (the buyer
@@ -60,7 +61,14 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
   /// order is found again. Unlike the reservation of A5-D2 nothing is lifted
   /// into a longer-lived provider: see ADR-0037 Amendment 6, A6-D1.
   Future<void> submit(ShippingAddress address) async {
-    if (state is CheckoutOrderCreated || state is CheckoutReservationLost) {
+    // A second call while the first `POST /orders` is in flight must not make
+    // a second request: the 409 it would get back (reservation already used)
+    // would land in `CheckoutReservationLost` over an order that was in fact
+    // created. The screen disables its button while submitting; this is the
+    // backstop for two taps inside one frame.
+    if (state is CheckoutSubmitting ||
+        state is CheckoutOrderCreated ||
+        state is CheckoutReservationLost) {
       return;
     }
     final CheckoutFlowState? flow = ref.read(checkoutFlowProvider);
@@ -70,7 +78,11 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
     try {
       final order = await ref
           .read(createOrderProvider)
-          .call(reservationId: flow.reservation.id, shippingAddress: address);
+          .call(
+            reservationId: flow.reservation.id,
+            shippingAddress: address,
+            termsVersion: ref.read(termsVersionProvider),
+          );
       if (!ref.mounted) return;
       state = CheckoutOrderCreated(order);
     } on OrderException catch (e) {

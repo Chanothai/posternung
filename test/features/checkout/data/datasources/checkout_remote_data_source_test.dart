@@ -337,6 +337,7 @@ void main() {
       final result = await dataSource.createOrder(
         reservationId: 'r1',
         shippingAddress: _addressModel(),
+        termsVersion: 'beta-test',
       );
 
       expect(result.id, 'o1');
@@ -351,6 +352,15 @@ void main() {
       expect(captured[0], '/api/v1/orders');
       final body = captured[1] as Map<String, dynamic>;
       expect(body['reservation_id'], 'r1');
+      // ADR-0038: the version the caller gave, and nothing else added — in
+      // particular no client-supplied acceptance time (the server stamps
+      // its own).
+      expect(body['terms_version'], 'beta-test');
+      expect(body.keys.toSet(), {
+        'reservation_id',
+        'shipping_address',
+        'terms_version',
+      });
       final address = body['shipping_address'] as Map<String, dynamic>;
       expect(address, {
         'recipient_name': 'สมชาย ใจดี',
@@ -384,6 +394,7 @@ void main() {
         () => dataSource.createOrder(
           reservationId: 'r1',
           shippingAddress: _addressModel(),
+          termsVersion: 'beta-test',
         ),
         throwsA(
           isA<OrderException>()
@@ -424,6 +435,7 @@ void main() {
         () => dataSource.createOrder(
           reservationId: 'r1',
           shippingAddress: _addressModel(),
+          termsVersion: 'beta-test',
         ),
         throwsA(
           isA<OrderException>()
@@ -444,6 +456,7 @@ void main() {
         () => dataSource.createOrder(
           reservationId: 'r1',
           shippingAddress: _addressModel(),
+          termsVersion: 'beta-test',
         ),
         throwsA(
           isA<OrderException>().having((e) => e.code, 'code', 'network_error'),
