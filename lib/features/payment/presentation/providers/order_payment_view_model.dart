@@ -197,7 +197,10 @@ class OrderPaymentViewModel extends AsyncNotifier<OrderPaymentSnapshot> {
     final next = await AsyncValue.guard(_fetch);
     if (!ref.mounted) return; // see [refresh]
     _inFlight--;
-    if (_admit(mine, next) || _isFailedReloadAfterClaim(mine, next)) {
+    // No `_isFailedReloadAfterClaim` here (unlike [refresh]): the error view
+    // that calls this exists only while there is no answer on screen, and once
+    // the claim got its 200 there always is one — a failure stacks on it.
+    if (_admit(mine, next)) {
       _settle(next);
     } else {
       _unstick();

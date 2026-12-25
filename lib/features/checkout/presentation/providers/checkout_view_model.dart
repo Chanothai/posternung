@@ -34,8 +34,8 @@ class CheckoutViewModel extends Notifier<CheckoutState> {
 
   void _onCountdownExpired() {
     // `reservationCountdownProvider` also reaches `Duration.zero` when
-    // `checkoutFlowProvider` is *cleared* — `CheckoutFlowObserver.didPop`
-    // does exactly that on the way out of `/checkout`, and the countdown's
+    // `checkoutFlowProvider` is *cleared* — `CheckoutFlowObserver`
+    // (`didPop` or `didRemove`) does exactly that on the way out of `/checkout`, and the countdown's
     // `build()` returns `Duration.zero` immediately for a null flow rather
     // than winding down through 1-second ticks. That is a departure, not an
     // expiry: without this guard, popping (or going home) out of a

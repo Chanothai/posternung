@@ -191,7 +191,7 @@ class _TermsStub extends StatelessWidget {
 /// The router is built inside a `Provider` because the observer needs a
 /// `Ref` — the same shape `routerProvider` uses in `app_router.dart`. The
 /// route is registered under [AppRoutes.checkoutName], which is what the
-/// observer's `didPop` keys on; a nameless route would leave the flow
+/// observer's `didPush`/`didPop`/`didRemove` key on; a nameless route would leave the flow
 /// untouched and the assertion on `null` would be testing nothing.
 final Provider<GoRouter> _pushedRouterProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
@@ -1304,7 +1304,7 @@ void main() {
       WidgetTester tester,
       ({GoRouter router, ProviderContainer container}) app,
     ) async {
-      // The observer clears the flow one event-loop turn after `didPop`.
+      // The observer clears the flow one event-loop turn after `didPop`/`didRemove`.
       await tester.pump();
       await tester.pump(const Duration(seconds: 2));
 

@@ -606,6 +606,82 @@ void main() {
         expect(shown(), OrderStatus.paymentReview);
       });
 
+      // F-3 — what stays on a claimed page when a later reload goes wrong
+      // (the L-9 rule: `_isFailedReloadAfterClaim`).
+      test(
+        'F-3: after the claim, a reload answering 503 (no account) is '
+        'dropped: the page stays "under review", no error, not loading',
+        () async {
+          firstThenPending();
+          harness.claimAnswerWith(claimedFixture());
+          await start();
+          await vm.claim();
+          final reload = vm.refresh();
+          gets[0].completeError(
+            const OrderException(code: 'PAYMENT_DESTINATION_NOT_CONFIGURED'),
+          );
+          await reload;
+
+          expect(shown(), OrderStatus.paymentReview);
+          expect(sub.read().hasError, isFalse);
+          expect(sub.read().isLoading, isFalse);
+        },
+      );
+
+      test('F-3: after the claim, a reload answering 404 is dropped too — '
+          'the page does not turn into "not found"', () async {
+        firstThenPending();
+        harness.claimAnswerWith(claimedFixture());
+        await start();
+        await vm.claim();
+        final reload = vm.refresh();
+        gets[0].completeError(const OrderException(code: 'ORDER_NOT_FOUND'));
+        await reload;
+
+        expect(shown(), OrderStatus.paymentReview);
+        expect(sub.read().hasError, isFalse);
+        expect(sub.read().isLoading, isFalse);
+      });
+
+      test('F-3: a reload SENT BEFORE the claim that fails AFTER the claim '
+          'was answered is dropped — it is older than the page', () async {
+        firstThenPending();
+        final claim = Completer<OrderPayment>();
+        harness.claimAnswer(() => claim.future);
+        await start();
+        final reload = vm.refresh();
+        final claiming = vm.claim();
+        claim.complete(claimedFixture());
+        await claiming;
+        gets[0].completeError(const OrderException(code: 'network_error'));
+        await reload;
+
+        expect(shown(), OrderStatus.paymentReview);
+        expect(sub.read().hasError, isFalse);
+        expect(sub.read().isLoading, isFalse);
+      });
+
+      test('F-3 (the other side): a reload sent AFTER the claim that fails on '
+          'the network stays visible as an error stacked on the page, and a '
+          'good reload clears it', () async {
+        firstThenPending();
+        harness.claimAnswerWith(claimedFixture());
+        await start();
+        await vm.claim();
+        final failed = vm.refresh();
+        gets[0].completeError(const OrderException(code: 'network_error'));
+        await failed;
+        expect(shown(), OrderStatus.paymentReview);
+        expect(sub.read().hasError, isTrue);
+        expect(sub.read().isLoading, isFalse);
+
+        final good = vm.refresh();
+        gets[1].complete(claimedFixture());
+        await good;
+        expect(sub.read().hasError, isFalse);
+        expect(shown(), OrderStatus.paymentReview);
+      });
+
       test('rule 3: a dropped answer of the LAST request in flight ends the '
           'loading; one that is not the last leaves it to the last', () async {
         firstThenPending();

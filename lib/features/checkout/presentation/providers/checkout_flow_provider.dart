@@ -43,9 +43,11 @@ class CheckoutFlowState {
 /// Owns the checkout flow's state for as long as `/checkout` is open. Same
 /// "start() overwrites wholesale, clear() only from the observer" shape as
 /// `OtpFlowNotifier` — see that class's doc comment for why `clear()` must
-/// be called from `CheckoutFlowObserver.didPop` and not from
+/// be called from `CheckoutFlowObserver` (`didPop` **and** `didRemove`, the
+/// latter for a `go()` that drops the page) and not from
 /// `State.dispose()`/`GoRoute.onExit` (both also fire on a
-/// `GoRouter.refresh()` that never left the route).
+/// `GoRouter.refresh()` that never left the route). The sign-out clears it
+/// too (`ADR-0037` A7-D3).
 ///
 /// 🔴 The reserve path (`ReserveListingViewModel.reserve`) must write
 /// through [startIfOwnedBy], never [start] — see that method for why.

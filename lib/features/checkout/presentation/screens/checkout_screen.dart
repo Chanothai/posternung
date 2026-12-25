@@ -42,7 +42,8 @@ import '../widgets/checkout_terms_acceptance.dart';
 /// server-side for its 60 minutes regardless of this screen, and
 /// `ADR-0037` A5 makes tapping "ซื้อเลย" again return the same reservation,
 /// so there is nothing to warn the buyer about. `CheckoutFlowObserver`
-/// clears the flow on the resulting `didPop`; nothing here duplicates that.
+/// clears the flow on the resulting `didPop` — or `didRemove`, when a `go()`
+/// drops the page; nothing here duplicates that.
 ///
 /// Styling comes from `AppTheme` (`core/theme/app_theme.dart`) and
 /// `AppSectionCard`; this file names no colour, radius or font of its own
