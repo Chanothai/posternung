@@ -137,6 +137,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     return switch (state) {
       CheckoutOrderCreated(:final order) => CheckoutOrderCreatedView(
         order: order,
+        // Pushed, not replaced: back from the payment page lands here again
+        // with the checkout flow intact (`CheckoutFlowObserver` only reacts
+        // to `/checkout` itself being popped). The id is the API's own;
+        // nothing else travels (A12-D6, SCR-08 AC-18).
+        onPay: () => context.pushNamed(
+          AppRoutes.orderPaymentName,
+          pathParameters: {AppRoutes.orderIdParam: order.id},
+        ),
         onBackHome: () => context.go(AppRoutes.homePath),
       ),
       CheckoutReservationLost(:final exception) => CheckoutReservationLostView(

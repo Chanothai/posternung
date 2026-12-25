@@ -95,6 +95,17 @@ Widget _harness({
         path: AppRoutes.privacyPath,
         builder: (_, _) => const Text('PRIVACY_STUB'),
       ),
+      // Stand-in for the payment page: it shows the id it was given and
+      // whether anything rode along in `extra` (nothing may — AC-18).
+      GoRoute(
+        path: AppRoutes.orderPaymentPath,
+        name: AppRoutes.orderPaymentName,
+        builder: (_, state) => Text(
+          'PAYMENT_STUB '
+          '${state.pathParameters[AppRoutes.orderIdParam]} '
+          'extra=${state.extra}',
+        ),
+      ),
     ],
   );
   onRouter?.call(router);
@@ -282,50 +293,69 @@ void main() {
   );
 
   group('CheckoutOrderCreated', () {
-    testWidgets(
-      'a successful submit shows order_no + "รอชำระเงิน" and exactly two '
-      'tappable controls — the view\'s "กลับหน้าแรก" and the header back '
-      'button (B9-1: back is always available) — closed-world '
-      '(test-quality §4)',
-      (tester) async {
-        when(
-          () => repository.createOrder(
-            reservationId: any(named: 'reservationId'),
-            shippingAddress: any(named: 'shippingAddress'),
-          ),
-        ).thenAnswer(
-          (_) async => Order(
-            id: 'o1',
-            orderNo: 'PN-260916-0001',
-            posterId: 'p1',
-            status: OrderStatus.awaitingPayment,
-            itemPrice: '450.00',
-            shippingFee: '0.00',
-            totalAmount: '450.00',
-            itemTitle: 'Blade Runner',
-            createdAt: DateTime.utc(2026, 9, 16),
-          ),
-        );
+    Future<void> reachOrderCreated(
+      WidgetTester tester, {
+      void Function(GoRouter router)? onRouter,
+      String id = 'o1',
+    }) async {
+      when(
+        () => repository.createOrder(
+          reservationId: any(named: 'reservationId'),
+          shippingAddress: any(named: 'shippingAddress'),
+        ),
+      ).thenAnswer(
+        (_) async => Order(
+          id: id,
+          orderNo: 'PN-260916-0001',
+          posterId: 'p1',
+          status: OrderStatus.awaitingPayment,
+          itemPrice: '450.00',
+          shippingFee: '0.00',
+          totalAmount: '450.00',
+          itemTitle: 'Blade Runner',
+          createdAt: DateTime.utc(2026, 9, 16),
+        ),
+      );
 
-        await tester.pumpWidget(_harness(repository: repository));
-        await tester.pump();
-        await fillValidForm(tester);
-        await tapSubmit(tester);
-        await tester.pump();
-        await tester.pump();
+      await tester.pumpWidget(
+        _harness(repository: repository, onRouter: onRouter),
+      );
+      await tester.pump();
+      await fillValidForm(tester);
+      await tapSubmit(tester);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets(
+      'a successful submit shows order_no + "รอชำระเงิน", the approved '
+      'sentence, and exactly THREE tappable controls — "ไปชำระเงิน" (the '
+      'primary one), "กลับหน้าแรก", and the header back button (B9-1) — '
+      'closed-world (test-quality §4)',
+      (tester) async {
+        await reachOrderCreated(tester);
 
         expect(find.text('บันทึกคำสั่งซื้อแล้ว'), findsOneWidget);
         expect(find.textContaining('PN-260916-0001'), findsOneWidget);
         expect(find.text('รอชำระเงิน'), findsOneWidget);
+        // The owner's sentence, character for character.
+        expect(
+          find.text(
+            'โปสเตอร์ใบนี้ถูกกันไว้ให้คุณแล้ว กรุณาชำระเงินภายในเวลาที่กำหนด',
+          ),
+          findsOneWidget,
+        );
 
-        // Closed-world: no "สำเร็จ" anywhere on this view.
+        // Closed-world: no "สำเร็จ", no promise to get in touch, and the old
+        // "payment opens in the next release" is gone for good.
         expect(find.textContaining('สำเร็จ'), findsNothing);
         expect(find.textContaining('ทางร้านจะติดต่อ'), findsNothing);
+        expect(find.textContaining('รุ่นถัดไป'), findsNothing);
+        expect(find.textContaining('จะเปิด'), findsNothing);
 
-        // Exactly two tappable controls on the whole screen at this point,
-        // and each is accounted for by name: the view's own CTA and the
-        // header's back button (`GlassCircleButton` is an `IconButton`).
-        // Anything else — a second CTA, a "pay now", a share — fails here.
+        // Exactly three tappable controls on the whole screen, each one
+        // accounted for by name. Anything else — a share, a second CTA —
+        // fails here.
         final tappable = <Finder>[
           find.byWidgetPredicate(
             (w) => w is ElevatedButton && w.onPressed != null,
@@ -334,17 +364,28 @@ void main() {
             (w) => w is OutlinedButton && w.onPressed != null,
           ),
           find.byWidgetPredicate((w) => w is TextButton && w.onPressed != null),
+          find.byWidgetPredicate(
+            (w) => w is FilledButton && w.onPressed != null,
+          ),
           find.byWidgetPredicate((w) => w is IconButton && w.onPressed != null),
         ];
         final total = tappable.fold<int>(
           0,
           (sum, f) => sum + tester.widgetList(f).length,
         );
-        expect(total, 2);
+        expect(total, 3);
+        expect(
+          find.ancestor(
+            of: find.text('ไปชำระเงิน'),
+            matching: find.byType(ElevatedButton),
+          ),
+          findsOneWidget,
+          reason: '"ไปชำระเงิน" is the primary (accent) button',
+        );
         expect(
           find.ancestor(
             of: find.text('กลับหน้าแรก'),
-            matching: find.byType(ElevatedButton),
+            matching: find.byType(OutlinedButton),
           ),
           findsOneWidget,
         );
@@ -358,6 +399,89 @@ void main() {
         expect(find.text('HOME_STUB'), findsOneWidget);
       },
     );
+
+    testWidgets('🔴 "ไปชำระเงิน" opens /orders/<the API\'s order id>/payment '
+        'and carries NOTHING in `extra` (AC-18 mutation: pass the account '
+        'or the order through `extra`)', (tester) async {
+      late GoRouter router;
+      await reachOrderCreated(
+        tester,
+        id: 'order-from-api-7',
+        onRouter: (r) => router = r,
+      );
+
+      await tester.tap(find.text('ไปชำระเงิน'));
+      await tester.pumpAndSettle();
+
+      expect(router.state.uri.toString(), '/orders/order-from-api-7/payment');
+      expect(router.state.extra, isNull);
+      expect(
+        find.text('PAYMENT_STUB order-from-api-7 extra=null'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the id is encoded into the path, so an id with a slash '
+        'cannot add a segment', (tester) async {
+      late GoRouter router;
+      await reachOrderCreated(tester, id: 'a/b', onRouter: (r) => router = r);
+
+      await tester.tap(find.text('ไปชำระเงิน'));
+      await tester.pumpAndSettle();
+
+      expect(router.state.uri.toString(), '/orders/a%2Fb/payment');
+      expect(find.text('PAYMENT_STUB a/b extra=null'), findsOneWidget);
+    });
+
+    testWidgets('back from the payment page lands on the same order-created '
+        'view — the checkout flow was not ended by going there', (
+      tester,
+    ) async {
+      late GoRouter router;
+      await reachOrderCreated(tester, onRouter: (r) => router = r);
+
+      await tester.tap(find.text('ไปชำระเงิน'));
+      await tester.pumpAndSettle();
+      expect(find.text('บันทึกคำสั่งซื้อแล้ว'), findsNothing);
+
+      router.pop();
+      await tester.pumpAndSettle();
+
+      expect(find.text('บันทึกคำสั่งซื้อแล้ว'), findsOneWidget);
+      expect(find.text('ไปชำระเงิน'), findsOneWidget);
+      expect(find.textContaining('PN-260916-0001'), findsOneWidget);
+    });
+
+    group('320 px wide at 2.0x text', () {
+      testWidgets('both buttons and the sentences fit, nothing overflows', (
+        tester,
+      ) async {
+        // The form behind it (`CheckoutOrderSummary`) overflows at this
+        // size on its own — an older gap that is not this view's — so the
+        // order is placed at the default size and only THEN is the screen
+        // shrunk: what is measured is the order-created view alone.
+        await reachOrderCreated(tester);
+        expect(find.text('บันทึกคำสั่งซื้อแล้ว'), findsOneWidget);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 640);
+        tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        await tester.pump();
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        for (final label in ['ไปชำระเงิน', 'กลับหน้าแรก']) {
+          final f = find.text(label);
+          await tester.ensureVisible(f);
+          await tester.pump();
+          expect(f, findsOneWidget);
+          final rect = tester.getRect(f);
+          expect(rect.left, greaterThanOrEqualTo(0));
+          expect(rect.right, lessThanOrEqualTo(320));
+        }
+      });
+    });
   });
 
   group('CheckoutReservationLost', () {

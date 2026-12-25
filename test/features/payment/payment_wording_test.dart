@@ -55,6 +55,19 @@ void main() {
     expect(AppStrings.paymentClaimRateLimited, 'คุณกดถี่เกินไป กรุณารอสักครู่');
   });
 
+  test('the entry button and the after-order sentence, character for '
+      'character (and the old "next release" line is gone)', () {
+    expect(AppStrings.paymentEntryCta, 'ไปชำระเงิน');
+    expect(
+      AppStrings.checkoutOrderCreatedBodyLine1,
+      'โปสเตอร์ใบนี้ถูกกันไว้ให้คุณแล้ว กรุณาชำระเงินภายในเวลาที่กำหนด',
+    );
+    expect(
+      AppStrings.checkoutOrderCreatedBodyLine1,
+      isNot(contains('รุ่นถัดไป')),
+    );
+  });
+
   test('the overdue sentence names the button by its exact label', () {
     expect(
       AppStrings.paymentOverdueNotice,

@@ -262,26 +262,37 @@ void main() {
   });
 
   testWidgets('closed world on the whole screen: no report/received buttons '
-      'and no detail navigation', (tester) async {
+      'and no detail navigation — the only button is "ไปชำระเงิน", one per '
+      'order still waiting for payment', (tester) async {
     stub(
       () async => PaginatedOrders(
         items: [
           orderSummaryFixture(status: OrderStatus.shipped, trackingNo: 'K1'),
           orderSummaryFixture(isPaymentOverdue: true),
           orderSummaryFixture(status: OrderStatus.disputed),
+          orderSummaryFixture(status: OrderStatus.paymentReview),
+          orderSummaryFixture(),
         ],
-        total: 3,
+        total: 5,
         limit: 100,
         offset: 0,
       ),
     );
+    // Tall enough that the lazy list builds every card.
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 4000);
+    addTearDown(tester.view.reset);
     await pump(tester);
 
+    expect(find.byType(OrderCard), findsNWidgets(5));
     expect(find.textContaining('แจ้งปัญหา'), findsNothing);
     expect(find.textContaining('ได้รับสินค้า'), findsNothing);
-    expect(find.byType(ElevatedButton), findsNothing);
     expect(find.byType(FilledButton), findsNothing);
     expect(find.byType(OutlinedButton), findsNothing);
     expect(find.byType(TextButton), findsNothing);
+    // overdue + waiting = two orders with the way in; the other three have
+    // none.
+    expect(find.byType(ElevatedButton), findsNWidgets(2));
+    expect(find.text(AppStrings.paymentEntryCta), findsNWidgets(2));
   });
 }

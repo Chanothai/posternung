@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/assets/app_images.dart';
 import '../../../../core/design_system/app_radius.dart';
 import '../../../../core/design_system/app_spacing.dart';
+import '../../../../core/router/app_routes.dart';
 import '../../../../core/strings/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
@@ -22,8 +24,10 @@ const Key orderThumbnailPlaceholderKey = Key('order-thumbnail-placeholder');
 /// thumbnail · title · total · status badge — plus the notes each status owes
 /// the buyer (`ADR-0035` A7-D7, A8-D2/D3).
 ///
-/// 🔴 Closed set of things to press: the copy buttons. No "report a
-/// problem", no "received" — those are `ADR-0035` OD-2 / out of this round.
+/// 🔴 Closed set of things to press: the copy buttons, and — only while the
+/// order is waiting for payment, overdue included (`ADR-0035` A12-D6) —
+/// "ไปชำระเงิน" to `/orders/<id>/payment`. No "report a problem", no
+/// "received" — those are `ADR-0035` OD-2 / out of this round.
 class OrderCard extends StatelessWidget {
   const OrderCard({super.key, required this.order});
 
@@ -116,10 +120,42 @@ class OrderCard extends StatelessWidget {
               ),
             ],
           ),
+          if (_canPay(display)) ...[
+            const SizedBox(height: AppSpacing.md),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                // By name + path parameter: the id is encoded for us and
+                // nothing rides in `extra` (SCR-08 AC-18).
+                onPressed: () => context.pushNamed(
+                  AppRoutes.orderPaymentName,
+                  pathParameters: {AppRoutes.orderIdParam: order.id},
+                ),
+                child: const Text(AppStrings.paymentEntryCta),
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
+
+  /// 🔴 The one list of statuses with a way in. Overdue is in it on purpose:
+  /// the page still lets the buyer say "ฉันโอนแล้ว" (A12-D3). A rejected,
+  /// cancelled, shipped… order has no payment left to make.
+  static bool _canPay(OrderDisplayStatus display) => switch (display) {
+    OrderDisplayStatus.awaitingPayment ||
+    OrderDisplayStatus.paymentOverdue => true,
+    OrderDisplayStatus.paymentReview ||
+    OrderDisplayStatus.awaitingShipment ||
+    OrderDisplayStatus.paymentRejected ||
+    OrderDisplayStatus.shipped ||
+    OrderDisplayStatus.completed ||
+    OrderDisplayStatus.cancelled ||
+    OrderDisplayStatus.refunded ||
+    OrderDisplayStatus.disputed ||
+    OrderDisplayStatus.other => false,
+  };
 
   List<Widget> _notes(OrderDisplayStatus display) {
     final shippedAt = order.shippedAt;

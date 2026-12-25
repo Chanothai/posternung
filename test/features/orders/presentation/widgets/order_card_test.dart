@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:posternung/core/router/app_routes.dart';
+import 'package:posternung/core/theme/app_colors.dart';
 import 'package:posternung/core/catalog/order_status.dart';
 import 'package:posternung/core/design_system/app_spacing.dart';
 import 'package:posternung/core/strings/app_strings.dart';
@@ -673,24 +676,45 @@ void main() {
       expect(covered, OrderDisplayStatus.values.toSet());
     });
 
-    testWidgets('only copy buttons — no "report a problem", no "received" — '
-        'in any state', (tester) async {
+    testWidgets('only copy buttons — and "ไปชำระเงิน" on the two waiting-for-'
+        'payment states, nowhere else — no "report a problem", no '
+        '"received" — in any state', (tester) async {
       for (final order in allStates) {
         await _pump(tester, order);
+        final display = orderDisplayStatusOf(
+          status: order.status,
+          paymentStatus: order.paymentStatus,
+          isPaymentOverdue: order.isPaymentOverdue,
+        );
+        final canPay =
+            display == OrderDisplayStatus.awaitingPayment ||
+            display == OrderDisplayStatus.paymentOverdue;
         final allowed = {
           AppStrings.ordersCopyOrderNoTooltip,
           AppStrings.ordersCopyTrackingTooltip,
         };
         expect(_tooltips(tester).difference(allowed), isEmpty);
-        expect(find.byType(ElevatedButton), findsNothing);
+        // The one button a card can have, by name.
+        expect(
+          find.byType(ElevatedButton),
+          canPay ? findsOneWidget : findsNothing,
+          reason: '$display',
+        );
+        expect(
+          find.text(AppStrings.paymentEntryCta),
+          canPay ? findsOneWidget : findsNothing,
+          reason: '$display',
+        );
         expect(find.byType(FilledButton), findsNothing);
         expect(find.byType(OutlinedButton), findsNothing);
         expect(find.byType(TextButton), findsNothing);
-        // Every tap target is one of those IconButtons (each renders one
-        // InkWell) — the card itself is not tappable.
+        // Every tap target is a copy IconButton or that one button (each
+        // renders one InkWell) — the card itself is not tappable.
         expect(
           find.byType(InkWell).evaluate().length,
-          find.byType(IconButton).evaluate().length,
+          find.byType(IconButton).evaluate().length +
+              find.byType(ElevatedButton).evaluate().length,
+          reason: '$display',
         );
         // The DISPUTED label and the 7-day notice are text, not "แจ้งปัญหา"
         // / "ได้รับสินค้า" actions — and say neither.
@@ -813,6 +837,160 @@ void main() {
 
       expect(probe.copied, ['KE123456']);
       expect(find.text(AppStrings.ordersCopyTrackingDone), findsOneWidget);
+    });
+  });
+
+  group('"ไปชำระเงิน" — the way in to the payment page (A12-D6, AC-18)', () {
+    // The real route table would build the real payment screen (and need its
+    // providers); a stand-in route with the SAME path and name shows what the
+    // card actually passed.
+    Widget cardApp(OrderSummary order, void Function(GoRouter r) onRouter) =>
+        routedApp(
+          routes: [
+            GoRoute(
+              path: AppRoutes.onboardingPath,
+              builder: (_, _) => Scaffold(
+                body: SingleChildScrollView(child: OrderCard(order: order)),
+              ),
+            ),
+            GoRoute(
+              path: AppRoutes.orderPaymentPath,
+              name: AppRoutes.orderPaymentName,
+              builder: (_, state) => Text(
+                'PAYMENT_STUB ${state.pathParameters[AppRoutes.orderIdParam]} '
+                'extra=${state.extra}',
+              ),
+            ),
+          ],
+          onRouter: onRouter,
+        );
+
+    // Every display status once: the button's presence is a property of the
+    // status, so this walks the whole enum.
+    final byStatus = <OrderDisplayStatus, OrderSummary>{
+      OrderDisplayStatus.awaitingPayment: orderSummaryFixture(),
+      OrderDisplayStatus.paymentOverdue: orderSummaryFixture(
+        isPaymentOverdue: true,
+      ),
+      OrderDisplayStatus.paymentReview: orderSummaryFixture(
+        status: OrderStatus.paymentReview,
+      ),
+      OrderDisplayStatus.awaitingShipment: orderSummaryFixture(
+        status: OrderStatus.awaitingShipment,
+      ),
+      OrderDisplayStatus.paymentRejected: orderSummaryFixture(
+        status: OrderStatus.cancelled,
+        paymentStatus: OrderPaymentStatus.rejected,
+        cancellationReason: 'x',
+      ),
+      OrderDisplayStatus.shipped: orderSummaryFixture(
+        status: OrderStatus.shipped,
+      ),
+      OrderDisplayStatus.completed: orderSummaryFixture(
+        status: OrderStatus.completed,
+      ),
+      OrderDisplayStatus.cancelled: orderSummaryFixture(
+        status: OrderStatus.cancelled,
+      ),
+      OrderDisplayStatus.refunded: orderSummaryFixture(
+        status: OrderStatus.refunded,
+      ),
+      OrderDisplayStatus.disputed: orderSummaryFixture(
+        status: OrderStatus.disputed,
+      ),
+      OrderDisplayStatus.other: orderSummaryFixture(status: null),
+    };
+
+    test('the table covers every display status', () {
+      expect(byStatus.keys.toSet(), OrderDisplayStatus.values.toSet());
+    });
+
+    for (final entry in byStatus.entries) {
+      final pays =
+          entry.key == OrderDisplayStatus.awaitingPayment ||
+          entry.key == OrderDisplayStatus.paymentOverdue;
+      testWidgets('${entry.key}: ${pays ? 'has' : 'has NO'} the button', (
+        tester,
+      ) async {
+        await tester.pumpWidget(cardApp(entry.value, (_) {}));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(AppStrings.paymentEntryCta),
+          pays ? findsOneWidget : findsNothing,
+        );
+      });
+    }
+
+    testWidgets('🔴 pressing it opens /orders/<the API\'s id>/payment with '
+        'nothing in `extra`; back returns to the card', (tester) async {
+      late GoRouter router;
+      await tester.pumpWidget(
+        cardApp(
+          orderSummaryFixture(id: 'id-from-the-api-3'),
+          (r) => router = r,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(AppStrings.paymentEntryCta));
+      await tester.pumpAndSettle();
+
+      expect(router.state.uri.toString(), '/orders/id-from-the-api-3/payment');
+      expect(router.state.extra, isNull);
+      expect(
+        find.text('PAYMENT_STUB id-from-the-api-3 extra=null'),
+        findsOneWidget,
+      );
+
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings.paymentEntryCta), findsOneWidget);
+      expect(find.text('PN-261216-0001'), findsOneWidget);
+    });
+
+    testWidgets('an OVERDUE card opens the same page the same way (A12-D3: '
+        'the buyer can still say "ฉันโอนแล้ว" there)', (tester) async {
+      late GoRouter router;
+      await tester.pumpWidget(
+        cardApp(
+          orderSummaryFixture(id: 'late-1', isPaymentOverdue: true),
+          (r) => router = r,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(AppStrings.paymentEntryCta));
+      await tester.pumpAndSettle();
+      expect(router.state.uri.toString(), '/orders/late-1/payment');
+    });
+
+    testWidgets('the button is the accent pill under the app theme and a '
+        'real 48 dp target', (tester) async {
+      await tester.pumpWidget(cardApp(orderSummaryFixture(), (_) {}));
+      await tester.pumpAndSettle();
+      final button = find.byType(ElevatedButton);
+      final material = tester.widget<Material>(
+        find.descendant(of: button, matching: find.byType(Material)).first,
+      );
+      expect(material.color, AppColors.accent);
+      expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
+    });
+
+    testWidgets('320 px wide at 2.0x text: the button is whole and on screen', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      await tester.pumpWidget(cardApp(orderSummaryFixture(), (_) {}));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final rect = tester.getRect(find.byType(ElevatedButton));
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(320));
+      expect(find.text(AppStrings.paymentEntryCta), findsOneWidget);
     });
   });
 }

@@ -9,6 +9,7 @@ import 'package:posternung/core/error/catalog_exception.dart';
 import 'package:posternung/core/router/app_navigation.dart';
 import 'package:posternung/core/router/app_router.dart';
 import 'package:posternung/core/router/app_routes.dart';
+import 'package:posternung/core/strings/app_strings.dart';
 import 'package:posternung/core/router/route_state_guard.dart';
 import 'package:posternung/features/auth/domain/entities/auth_user.dart';
 import 'package:posternung/features/auth/presentation/providers/auth_providers.dart';
@@ -523,6 +524,53 @@ void main() {
         expect(find.byType(OrderPaymentScreen), findsOneWidget);
         expect(router.state.uri.toString(), AppRoutes.orderPayment(uuid));
         expect(router.state.extra, isNull);
+      },
+    );
+
+    testWidgets(
+      '${AppRoutes.orderPaymentPath} — door 1 (a card on the orders tab): '
+      '"ไปชำระเงิน" opens the REAL payment page for the API\'s order id, '
+      'nothing in `extra`, and back returns to the orders tab, not home',
+      (tester) async {
+        when(
+          () => ordersRepository.listMyOrders(
+            limit: any(named: 'limit'),
+            offset: any(named: 'offset'),
+          ),
+        ).thenAnswer(
+          (_) async => PaginatedOrders(
+            items: [orderSummaryFixture(id: uuid)],
+            total: 1,
+            limit: 100,
+            offset: 0,
+          ),
+        );
+        when(() => paymentRepository.getOrderPayment(any())).thenAnswer(
+          (_) async =>
+              orderPaymentFixture(isPaymentOverdue: true, bankTransfer: null),
+        );
+        final GoRouter router = await pumpAt(
+          tester,
+          AppRoutes.ordersPath,
+          session: const AsyncData<AuthUser?>(
+            AuthUser(uid: 'u1', email: 'a@b.co'),
+          ),
+        );
+
+        await tester.tap(find.text(AppStrings.paymentEntryCta));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(OrderPaymentScreen), findsOneWidget);
+        expect(router.state.uri.toString(), AppRoutes.orderPayment(uuid));
+        expect(router.state.extra, isNull);
+        verify(() => paymentRepository.getOrderPayment(uuid)).called(1);
+
+        await tester.tap(find.byTooltip(AppStrings.checkoutBackButtonTooltip));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(OrdersScreen), findsOneWidget);
+        expect(router.state.uri.toString(), AppRoutes.ordersPath);
+        expect(find.byType(HomeScreen), findsNothing);
       },
     );
 
@@ -1237,6 +1285,7 @@ void main() {
           overrides: [
             authViewModelProvider.overrideWith(_NoopAuthViewModel.new),
             posterRepositoryProvider.overrideWithValue(repository),
+            paymentRepositoryProvider.overrideWithValue(paymentRepository),
             sessionProvider.overrideWithValue(
               const AsyncData<AuthUser?>(AuthUser(uid: 'u1', email: 'a@b.co')),
             ),
@@ -1265,6 +1314,43 @@ void main() {
       expect(find.byType(CheckoutScreen), findsOneWidget);
       return router;
     }
+
+    testWidgets('door 2 (after ordering): "ไปชำระเงิน" opens the REAL payment '
+        'page for the order id, nothing in `extra`; back returns to the '
+        'order-created view and the checkout flow is NOT ended by going '
+        'there', (tester) async {
+      when(() => paymentRepository.getOrderPayment(any())).thenAnswer(
+        (_) async =>
+            orderPaymentFixture(isPaymentOverdue: true, bankTransfer: null),
+      );
+      final GoRouter router = await pumpOnCheckout(tester);
+      container.read(checkoutViewModelProvider.notifier).state =
+          CheckoutOrderCreated(_order());
+      await tester.pump();
+
+      await tester.tap(find.text(AppStrings.paymentEntryCta));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+
+      expect(find.byType(OrderPaymentScreen), findsOneWidget);
+      expect(router.state.uri.toString(), AppRoutes.orderPayment('o1'));
+      expect(router.state.extra, isNull);
+      verify(() => paymentRepository.getOrderPayment('o1')).called(1);
+      expect(container.read(checkoutFlowProvider), isNotNull);
+
+      await tester.tap(find.byTooltip(AppStrings.checkoutBackButtonTooltip));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+
+      expect(find.byType(OrderPaymentScreen), findsNothing);
+      expect(find.byType(CheckoutOrderCreatedView), findsOneWidget);
+      expect(router.state.uri.toString(), AppRoutes.checkoutPath);
+      expect(
+        container.read(checkoutFlowProvider),
+        isNotNull,
+        reason: 'the observer cleared the flow when the PAYMENT page popped',
+      );
+    });
 
     testWidgets('(a) OrderCreated → back home → reserving a new poster reaches '
         'CheckoutReady for the new flow, not the previous OrderCreatedView. '

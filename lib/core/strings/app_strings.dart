@@ -439,6 +439,10 @@ abstract final class AppStrings {
   /// "ปุ่มแจ้งโอน".
   static const String paymentClaimCta = 'ฉันโอนแล้ว';
 
+  /// "ทางเข้า" — the button to the payment page, after ordering and on an
+  /// order card that is still waiting for payment.
+  static const String paymentEntryCta = 'ไปชำระเงิน';
+
   /// "กดถี่เกินไป" — the 429 on the claim.
   static const String paymentClaimRateLimited = 'คุณกดถี่เกินไป กรุณารอสักครู่';
 
@@ -584,7 +588,7 @@ abstract final class AppStrings {
   static const String checkoutOrderCreatedOrderNoPrefix = 'เลขที่คำสั่งซื้อ ';
   static const String checkoutOrderCreatedBadge = 'รอชำระเงิน';
   static const String checkoutOrderCreatedBodyLine1 =
-      'โปสเตอร์ใบนี้ถูกกันไว้ให้คุณแล้ว · ขั้นตอนชำระเงินจะเปิดในรุ่นถัดไป';
+      'โปสเตอร์ใบนี้ถูกกันไว้ให้คุณแล้ว กรุณาชำระเงินภายในเวลาที่กำหนด';
   static const String checkoutOrderCreatedBodyLine2 =
       'คำสั่งซื้อนี้ยังไม่มีผลจนกว่าจะชำระเงิน';
   static const String checkoutOrderCreatedHomeCta = 'กลับหน้าแรก';
