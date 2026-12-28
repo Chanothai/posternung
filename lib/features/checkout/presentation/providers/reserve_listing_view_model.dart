@@ -79,10 +79,11 @@ class ReserveListingViewModel extends Notifier<ReserveListingState> {
   /// committed. The widget only decides whether to *navigate*.
   ///
   /// 🔴 "Offered", not "written": the flow is only taken if no *other*
-  /// poster's flow is open (`CheckoutFlowNotifier.startIfOwnedBy`,
-  /// code-critic 2026-09-17 F-High). When another poster already owns the
-  /// flow — the buyer moved on to B and is on `/checkout` for B — this
-  /// late response is dropped silently and `reserve` returns `null` with
+  /// poster's flow is **in use** (`CheckoutFlowNotifier.startIfOwnedBy`,
+  /// code-critic 2026-09-17 F-High, narrowed by `ADR-0037` A7-D1). When
+  /// another poster's flow is in use — the buyer moved on to B and is on
+  /// `/checkout` for B, or is about to be — this late response is dropped
+  /// silently and `reserve` returns `null` with
   /// [state] back at [ReserveListingIdle] (no failure notice, no
   /// navigation, no refresh): nothing went wrong, and the server still
   /// holds this reservation for the buyer's next tap (A5-D1 replays it as
@@ -114,12 +115,17 @@ class ReserveListingViewModel extends Notifier<ReserveListingState> {
       // gated on `ref.mounted` below: `state = ...` on a disposed notifier
       // throws `UnmountedRefException` rather than being a harmless no-op,
       // and `ref.mounted` is the framework's own documented check for that.
+      // `navigating`: while this notifier is still mounted the button will
+      // push `/checkout` in the same microtask chain, so a flow written now
+      // is "about to be in use" and another poster's late response must not
+      // take it (`ADR-0037` A7-D1). An unmounted one has no one to push.
       final bool accepted = flow.startIfOwnedBy(
         _posterId,
         CheckoutFlowState(
           reservation: reservation,
           posterSnapshot: posterSnapshot,
         ),
+        navigating: ref.mounted,
       );
       final Reservation? result = accepted ? reservation : null;
       if (!ref.mounted) return result;

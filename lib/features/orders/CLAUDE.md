@@ -12,23 +12,24 @@ data/
   models/        order_summary_model.dart · paginated_orders_model.dart   # freezed DTOs
   repositories/  orders_repository_impl.dart
 domain/
-  entities/      order_summary · paginated_orders · order_payment_status · order_display_status
+  entities/      order_summary · paginated_orders     # `OrderDisplayStatus`/`OrderPaymentStatus` live in core/catalog/
   repositories/  orders_repository.dart
   usecases/      get_my_orders.dart               # limit 100, offset 0
 presentation/
   orders_error_display.dart                        # ADR-0017 allowlist mapper
   providers/     orders_providers.dart (DI) · orders_view_model.dart (AsyncNotifier)
   screens/       orders_screen.dart
-  widgets/       order_card · order_status_badge · orders_support_notice · copy_icon_button
+  widgets/       order_card        # `OrderStatusBadge`/`OrdersSupportNotice`/`CopyIconButton` live in core/widgets/
 ```
 
 `OrderStatus` itself lives in `core/catalog/order_status.dart` (shared with
-`checkout/`). Errors reuse `core/error/order_exception.dart`.
+`checkout/`); since SCR-08 `order_display_status.dart` + `order_payment_status.dart` sit beside it and the badge,
+support notice and copy button sit in `core/widgets/`, because `payment/` reads them too. Errors reuse `core/error/order_exception.dart`.
 
 ## Things worth knowing before touching this feature
 
 - 🔴 **The badge is derived, not read.** `orderDisplayStatusOf(status,
-  paymentStatus, isPaymentOverdue)` (`domain/entities/order_display_status.dart`)
+  paymentStatus, isPaymentOverdue)` (`core/catalog/order_display_status.dart`)
   is the only place that decides it. "Payment rejected" is `CANCELLED` **+**
   `payment_status = REJECTED` — a `CANCELLED` with any other payment state is
   the neutral badge and must never say "rejected" (A7 Alternatives #3).
@@ -46,19 +47,24 @@ presentation/
 - `total_amount` is a decimal **string**; format it with `formatThbDecimal`
   (string-only, never via `double`).
 - The only tappable things on a card are the copy buttons (order number,
-  tracking number); the page has the LINE `@frameshine` notice
+  tracking number) and — only on "รอชำระเงิน" / "หมดเวลาชำระ" — "ไปชำระเงิน"
+  (`context.pushNamed(orderPayment, pathParameters: {id})`, nothing in `extra`;
+  `OrderCard._canPay` is the one switch, an exhaustive `switch` over
+  `OrderDisplayStatus`); the page has the LINE `@frameshine` notice
   (`AppStrings.supportLineId`, same account as the PDPA channel) with a copy
   button — no `url_launcher`. Tests lock that closed set.
 - Reachable at `AppRoutes.ordersPath` behind `AuthGate`; system back goes to
   `/home` (`TabBackToHomeScope`, `ADR-0037` A4-D2 #6).
 - 🔴 **Never route `OrderCreatedView` here without re-reading `ADR-0037` A4-D1**
-  — the order a buyer just placed must be on this list before it points here;
-  `OrderCreatedView`'s only button still goes to `/home`.
+  — the order a buyer just placed must be on this list before it points here.
+  Today `CheckoutOrderCreatedView` does go through here: "ไปชำระเงิน" there goes to
+  this tab and pushes the payment page on top, so back from payment is a list
+  that reads the order fresh.
 - The list asks for one page of 100; if `total > items.length` the screen says
   "แสดง N รายการล่าสุด". No load-more by design (small version).
-- Until `SCR-08` lands nothing writes `PAYMENT_REVIEW`, so on a device only
-  "รอชำระเงิน" and "หมดเวลาชำระ" are reachable — the other states are proven by
-  tests only.
+- Since `SCR-08` C2 the buyer can reach `PAYMENT_REVIEW` from the app ("ฉันโอนแล้ว");
+  `REJECTED`, shipped, etc. are still written only by the admin side, so those
+  states are proven by tests.
 - 🔴 **`ordersViewModelProvider` is `autoDispose` — the list's lifetime is the
   screen's.** It deliberately does not watch the session: `/orders` sits under
   `AuthGate`, and the router is a flat `GoRoute` tree, so leaving the tab or

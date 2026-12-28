@@ -2,6 +2,12 @@ import '../../../core/error/error_display.dart';
 import '../../../core/error/order_exception.dart';
 import '../../../core/strings/app_strings.dart';
 
+/// `POST /orders` 409 — the terms text this app shows is not the edition the
+/// server currently requires (`ADR-0038` D3). Not a reservation failure: the
+/// reservation is still held and the form stays (it is *not* in
+/// `checkout_view_model.dart`'s reservation-lost set).
+const String kTermsVersionMismatchCode = 'TERMS_VERSION_MISMATCH';
+
 /// The client-only code for "the countdown on `/checkout` reached zero"
 /// (SCR-07 AC-11) — not a backend `error_code`. Synthesizing an
 /// [OrderException] with this code lets `CheckoutReservationLost` render
@@ -24,7 +30,13 @@ String checkoutOrderErrorDisplayMessage(
   e.displayMessage,
   code: e.code,
   codeMessages: _ordersMessages(e),
-  fallback: fallback,
+  // 409 TERMS_VERSION_MISMATCH (ADR-0038 D3) is deliberately **not** in the
+  // table: the backend's own sentence is shown verbatim through step 2. Only
+  // if that sentence is somehow missing does the approved wording stand in,
+  // rather than the generic "server error" the caller passes.
+  fallback: e.code == kTermsVersionMismatchCode
+      ? AppStrings.checkoutErrorTermsVersionMismatch
+      : fallback,
 ).message;
 
 Map<String, String> _ordersMessages(OrderException e) => {

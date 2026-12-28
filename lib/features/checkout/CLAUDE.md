@@ -22,19 +22,21 @@ presentation/
     checkout_flow_provider.dart      # transient flow state (route doesn't hold it)
     reservation_countdown_provider.dart  # owns the Timer, split from CheckoutState
     checkout_view_model.dart         # CheckoutViewModel — the sealed CheckoutState
+                                      # (checkout_providers.dart also holds termsVersionProvider)
     reserve_listing_view_model.dart  # ReserveListingViewModel — idle/submitting/failed,
                                       # backs `poster/`'s "ซื้อเลย" button (SCR-07 B3)
   state/
     checkout_state.dart              # CheckoutReady/Submitting/Failed/ReservationLost/OrderCreated
     reserve_listing_state.dart       # ReserveListingIdle/Submitting/Failed
   checkout_error_display.dart        # ADR-0017 D4/D9 mapper — orders table (live) + reserve table (live, SCR-07 B3)
-  checkout_flow_observer.dart        # clears checkoutFlowProvider on real didPop
+  checkout_flow_observer.dart        # clears checkoutFlowProvider on real didPop / didRemove
   screens/checkout_screen.dart       # PopScope(canPop: true) + glass back button + sticky CTA bar (B9)
   widgets/
     checkout_countdown_header.dart   # pinned SliverPersistentHeader (AC-8)
     checkout_order_summary.dart      # AppSectionCard
     checkout_address_form.dart       # AppSectionCard; fields styled by AppTheme.inputDecorationTheme
-    checkout_order_created_view.dart # AppSectionCard; CTA styled by AppTheme.elevatedButtonTheme
+    checkout_terms_acceptance.dart   # AppSectionCard: Closed Beta badge + the ONLY checkbox + link to /terms (SCR-08 AC-19)
+    checkout_order_created_view.dart # AppSectionCard, scrolls; "ไปชำระเงิน" (primary: go(orders) then push orderPayment by name + id, no extra) + "กลับหน้าแรก" (outlined)
     checkout_reservation_lost_view.dart
 ```
 
@@ -120,6 +122,15 @@ presentation/
   `PosterBuyNowButton` hides itself on that **code** only (never on
   `status`, AC-15).
   **B8 (device verification) is still out of this slice.**
+- 🔴 **Whose flow may be replaced (`ADR-0037` A7).** `CheckoutFlowNotifier.startIfOwnedBy`
+  drops another poster's reserve response **only while the current flow is in use**: its
+  `/checkout` is on the stack (`CheckoutFlowObserver.didPush` → `markCheckoutOpened`, pop/remove →
+  `markCheckoutClosed`, synchronously), or a mounted button has just written it and is about to
+  push (`navigating: ref.mounted`; a 1 s wall-clock `Stopwatch` bridges the microtask hop, no
+  `Timer`). A flow nobody opened is replaced — it used to swallow every later "ซื้อเลย" on another
+  poster. The flow is also cleared when the session goes signed-out (`build()` listens to
+  `sessionProvider`). Tests that need "B's /checkout is open" must use `appWithRealRouter`: only
+  `routerProvider` installs the observer.
 - **No style of its own (SCR-07 B9, B8-UI).** Colours, fonts, input and
   button looks come from `core/theme/app_theme.dart` + `AppColors`/
   `AppTextStyles`, sections from `core/widgets/app_section_card.dart`.
@@ -132,5 +143,23 @@ presentation/
   in `PopScope(canPop: true)` and shows the same `GlassCircleButton` back
   button SCR-05 has — no confirm dialog, because the reservation is
   server-side for its 60 minutes and `ADR-0037` A5 hands the same
-  reservation back on a repeat "ซื้อเลย". `CheckoutFlowObserver.didPop`
+  reservation back on a repeat "ซื้อเลย". `CheckoutFlowObserver` (`didPop`, and
+  `didRemove` for a `go()` that drops the page)
   already clears the flow; the screen does not clear it a second time.
+- 🔴 **Terms acceptance (SCR-08 slice T, `ADR-0038`).** The tick (`_termsAccepted`, starts
+  `false`) lives in `CheckoutScreen`'s State next to the address controllers, so it survives the
+  push to `/terms` and back. `_onSubmit` unticked sends nothing and shows
+  `checkoutTermsRequiredError` (live region, scrolled into view) — the button is **not**
+  disabled. `terms_version` comes from `termsVersionProvider` and is passed
+  `CreateOrder` → repository → data source; no acceptance time is sent. 409
+  `TERMS_VERSION_MISMATCH` is not in `_reservationLostCodes`: `CheckoutFailed`, form intact, the
+  backend's sentence shown verbatim. **Where the text, its version and its digest live, and how
+  to add the owner's text: `lib/features/terms/CLAUDE.md`** — not repeated here.
+- `CheckoutViewModel.submit()` ignores a call while `CheckoutSubmitting` (two taps in a frame
+  would otherwise send two requests and the second's 409 could show "reservation lost" over a
+  created order).
+- **Exactly one `Checkbox` on this page**, and it is not in the address form. The privacy link
+  stays inside the address card and has no box (`ADR-0020` D2); the terms card is a separate card
+  below it. `checkout_screen_test.dart` ("F11 …") counts checkboxes closed-world.
+- **`CheckoutOrderSummary` rows wrap** (`_SummaryRow`: label `Expanded`, value `Flexible`): the old
+  bare `Row`s overflowed at 320dp with 2.0x text. `widgets/checkout_order_summary_test.dart`.

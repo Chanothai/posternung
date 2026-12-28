@@ -1,7 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import '../../../../core/catalog/order_status.dart';
-import '../../domain/entities/order_payment_status.dart';
+import '../../../../core/catalog/order_payment_status.dart';
 import '../../domain/entities/order_summary.dart';
 
 part 'order_summary_model.freezed.dart';

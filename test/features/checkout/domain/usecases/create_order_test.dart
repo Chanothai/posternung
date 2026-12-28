@@ -31,18 +31,26 @@ void main() {
       createdAt: DateTime.utc(2026, 9, 16, 15, 31),
     );
     when(
-      () =>
-          repository.createOrder(reservationId: 'r1', shippingAddress: address),
+      () => repository.createOrder(
+        reservationId: 'r1',
+        shippingAddress: address,
+        termsVersion: 'beta-test',
+      ),
     ).thenAnswer((_) async => order);
 
-    final result = await CreateOrder(
-      repository,
-    ).call(reservationId: 'r1', shippingAddress: address);
+    final result = await CreateOrder(repository).call(
+      reservationId: 'r1',
+      shippingAddress: address,
+      termsVersion: 'beta-test',
+    );
 
     expect(result, same(order));
     verify(
-      () =>
-          repository.createOrder(reservationId: 'r1', shippingAddress: address),
+      () => repository.createOrder(
+        reservationId: 'r1',
+        shippingAddress: address,
+        termsVersion: 'beta-test',
+      ),
     ).called(1);
   });
 }

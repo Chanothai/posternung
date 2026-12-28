@@ -11,8 +11,10 @@ class CreateOrder {
   Future<Order> call({
     required String reservationId,
     required ShippingAddress shippingAddress,
+    required String termsVersion,
   }) => _repository.createOrder(
     reservationId: reservationId,
     shippingAddress: shippingAddress,
+    termsVersion: termsVersion,
   );
 }

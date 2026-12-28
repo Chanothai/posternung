@@ -13,9 +13,13 @@ abstract class CheckoutRepository {
   Future<Reservation> reserveListing(String posterId);
 
   /// `POST /orders` — creates an order from a still-`active` reservation
-  /// plus the shipping address the buyer just typed.
+  /// plus the shipping address the buyer just typed, and the
+  /// [termsVersion] of the terms text the buyer ticked "accept" on
+  /// (`ADR-0038`). The server compares it with its own current version and
+  /// answers 409 `TERMS_VERSION_MISMATCH` if they differ.
   Future<Order> createOrder({
     required String reservationId,
     required ShippingAddress shippingAddress,
+    required String termsVersion,
   });
 }

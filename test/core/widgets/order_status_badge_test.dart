@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:posternung/core/theme/app_colors.dart';
-import 'package:posternung/features/orders/domain/entities/order_display_status.dart';
-import 'package:posternung/features/orders/presentation/widgets/order_status_badge.dart';
+import 'package:posternung/core/catalog/order_display_status.dart';
+import 'package:posternung/core/widgets/order_status_badge.dart';
 
-import '../../../../support/router_harness.dart';
+import '../../support/router_harness.dart';
 
 Future<void> _pump(WidgetTester tester, OrderDisplayStatus status) async {
   await tester.pumpWidget(

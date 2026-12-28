@@ -99,6 +99,7 @@ void main() {
         () => dataSource.createOrder(
           reservationId: any(named: 'reservationId'),
           shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
         ),
       ).thenAnswer(
         (_) async => OrderModel.fromJson({
@@ -117,6 +118,7 @@ void main() {
       final result = await repository.createOrder(
         reservationId: 'r1',
         shippingAddress: address,
+        termsVersion: 'beta-test',
       );
 
       expect(result.id, 'o1');
@@ -124,9 +126,13 @@ void main() {
         () => dataSource.createOrder(
           reservationId: captureAny(named: 'reservationId'),
           shippingAddress: captureAny(named: 'shippingAddress'),
+          termsVersion: captureAny(named: 'termsVersion'),
         ),
       ).captured;
       expect(captured[0], 'r1');
+      // The version is passed through untouched — the repository neither
+      // supplies nor rewrites it (ADR-0038).
+      expect(captured[2], 'beta-test');
       final sentModel = captured[1] as ShippingAddressModel;
       expect(sentModel.recipientName, 'สมชาย ใจดี');
       expect(sentModel.province, 'กรุงเทพมหานคร');
@@ -137,6 +143,7 @@ void main() {
         () => dataSource.createOrder(
           reservationId: any(named: 'reservationId'),
           shippingAddress: any(named: 'shippingAddress'),
+          termsVersion: any(named: 'termsVersion'),
         ),
       ).thenThrow(const OrderException(code: 'RESERVATION_NOT_ACTIVE'));
 
@@ -144,6 +151,7 @@ void main() {
         () => repository.createOrder(
           reservationId: 'r1',
           shippingAddress: address,
+          termsVersion: 'beta-test',
         ),
         throwsA(
           isA<OrderException>().having(

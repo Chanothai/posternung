@@ -23,6 +23,7 @@ import '../widgets/checkout_countdown_header.dart';
 import '../widgets/checkout_order_created_view.dart';
 import '../widgets/checkout_order_summary.dart';
 import '../widgets/checkout_reservation_lost_view.dart';
+import '../widgets/checkout_terms_acceptance.dart';
 
 /// `/checkout` (SCR-07 B1/B2/B4/B5). One page — address + shipping-note +
 /// order summary + privacy link + submit — no progress indicator
@@ -41,7 +42,8 @@ import '../widgets/checkout_reservation_lost_view.dart';
 /// server-side for its 60 minutes regardless of this screen, and
 /// `ADR-0037` A5 makes tapping "ซื้อเลย" again return the same reservation,
 /// so there is nothing to warn the buyer about. `CheckoutFlowObserver`
-/// clears the flow on the resulting `didPop`; nothing here duplicates that.
+/// clears the flow on the resulting `didPop` — or `didRemove`, when a `go()`
+/// drops the page; nothing here duplicates that.
 ///
 /// Styling comes from `AppTheme` (`core/theme/app_theme.dart`) and
 /// `AppSectionCard`; this file names no colour, radius or font of its own
@@ -65,6 +67,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   final _district = TextEditingController();
   final _province = TextEditingController();
   final _postalCode = TextEditingController();
+  final _termsKey = GlobalKey();
+
+  // Held here, not in `CheckoutState`: like the address controllers it is
+  // the buyer's own input on this one visit, and it survives the push to
+  // `/terms` and back because this State does (the screen stays mounted
+  // under the pushed route). Starts unticked (`ADR-0038` D1).
+  bool _termsAccepted = false;
+  bool _termsAttempted = false;
 
   @override
   void dispose() {
@@ -79,7 +89,22 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   }
 
   void _onSubmit() {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final bool formValid = _formKey.currentState?.validate() ?? false;
+    if (!_termsAccepted) {
+      // The button stays live; the reason is shown under the checkbox and,
+      // if the address is fine, the page scrolls to it.
+      setState(() => _termsAttempted = true);
+      if (formValid) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final BuildContext? target = _termsKey.currentContext;
+          if (target != null && target.mounted) {
+            Scrollable.ensureVisible(target, alignment: 0.5);
+          }
+        });
+      }
+      return;
+    }
+    if (!formValid) return;
     final address = CheckoutAddressForm.read(
       recipientName: _recipientName,
       recipientPhone: _recipientPhone,
@@ -137,6 +162,21 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     return switch (state) {
       CheckoutOrderCreated(:final order) => CheckoutOrderCreatedView(
         order: order,
+        // The payment page goes on top of the orders tab, so back from it is
+        // the orders list (read fresh, the new order on it) and not this
+        // "waiting for payment" view again. `go` removes /checkout, which
+        // `CheckoutFlowObserver.didRemove` turns into the end of the flow —
+        // right, the order exists. The id is the API's own; nothing else
+        // travels (A12-D6, SCR-08 AC-18).
+        onPay: () {
+          // Taken before `go`: this screen is gone once the route changes.
+          final router = GoRouter.of(context);
+          router.go(AppRoutes.ordersPath);
+          router.pushNamed(
+            AppRoutes.orderPaymentName,
+            pathParameters: {AppRoutes.orderIdParam: order.id},
+          );
+        },
         onBackHome: () => context.go(AppRoutes.homePath),
       ),
       CheckoutReservationLost(:final exception) => CheckoutReservationLostView(
@@ -190,6 +230,15 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     invalidFields: invalidFields,
                     enabled: !isSubmitting,
                     onPrivacyTap: () => context.push(AppRoutes.privacyPath),
+                  ),
+                  const SizedBox(height: AppSpacing.xl),
+                  CheckoutTermsAcceptance(
+                    key: _termsKey,
+                    accepted: _termsAccepted,
+                    showRequiredError: _termsAttempted,
+                    enabled: !isSubmitting,
+                    onChanged: (bool v) => setState(() => _termsAccepted = v),
+                    onReadTerms: () => context.push(AppRoutes.termsPath),
                   ),
                   if (failure != null) ...[
                     const SizedBox(height: AppSpacing.lg),

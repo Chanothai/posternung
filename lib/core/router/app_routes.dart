@@ -80,6 +80,21 @@ abstract final class AppRoutes {
   static const String ordersPath = '/orders';
   static const String ordersName = 'orders';
 
+  /// Name of the order-id path parameter, shared by the pattern below and
+  /// the router's `state.pathParameters` lookup so the two cannot drift.
+  static const String orderIdParam = 'orderId';
+
+  /// SCR-08 — how to pay for one order. Carries **only** the order id, in the
+  /// path, and no `extra` at all (`ADR-0035` A12-D6): the amount, the due time
+  /// and the shop's account all come from `GET /orders/{order_id}/payment`, so
+  /// a page reached by either door — and one restored after the process died —
+  /// shows what the server says now, not what some earlier screen handed over.
+  static const String orderPaymentPath = '/orders/:$orderIdParam/payment';
+  static const String orderPaymentName = 'orderPayment';
+
+  /// Builds the concrete location for [orderId], e.g. `/orders/<uuid>/payment`.
+  static String orderPayment(String orderId) => '/orders/$orderId/payment';
+
   /// The profile tab (SCR-07 B7). Same `AuthGate` shape as [homePath] —
   /// `AuthUser` only exists once signed in, and this screen reads it.
   static const String profilePath = '/profile';
@@ -103,6 +118,15 @@ abstract final class AppRoutes {
   static const String privacyPath = '/privacy';
   static const String privacyName = 'privacy';
 
+  /// SCR-08 slice T (`ADR-0038`) — the terms of sale. **Public**, same
+  /// reasoning as [privacyPath]: the text has to be readable at the point
+  /// the buyer is asked to accept it, and `BL-209`'s public web page must be
+  /// able to point at the same wording. It is a *different* page from
+  /// [privacyPath] on purpose — a notice with no consent box (`ADR-0020` D2)
+  /// versus terms that are accepted before an order.
+  static const String termsPath = '/terms';
+  static const String termsName = 'terms';
+
   /// Every path pattern above. Order is irrelevant; membership is not.
   static const List<String> allPaths = <String>[
     onboardingPath,
@@ -112,9 +136,11 @@ abstract final class AppRoutes {
     emailVerificationPath,
     posterDetailPath,
     ordersPath,
+    orderPaymentPath,
     profilePath,
     checkoutPath,
     privacyPath,
+    termsPath,
   ];
 
   /// Every route name above, paired 1:1 with [allPaths].
@@ -126,8 +152,10 @@ abstract final class AppRoutes {
     emailVerificationName,
     posterDetailName,
     ordersName,
+    orderPaymentName,
     profileName,
     checkoutName,
     privacyName,
+    termsName,
   ];
 }

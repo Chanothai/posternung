@@ -35,11 +35,13 @@ class CheckoutRepositoryImpl implements CheckoutRepository {
   Future<Order> createOrder({
     required String reservationId,
     required ShippingAddress shippingAddress,
+    required String termsVersion,
   }) async {
     try {
       final model = await _remoteDataSource.createOrder(
         reservationId: reservationId,
         shippingAddress: ShippingAddressModel.fromEntity(shippingAddress),
+        termsVersion: termsVersion,
       );
       return model.toEntity();
     } on OrderException {

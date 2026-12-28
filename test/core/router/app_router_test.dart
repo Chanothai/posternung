@@ -6,9 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:posternung/core/error/catalog_exception.dart';
+import 'package:posternung/core/error/order_exception.dart';
 import 'package:posternung/core/router/app_navigation.dart';
 import 'package:posternung/core/router/app_router.dart';
 import 'package:posternung/core/router/app_routes.dart';
+import 'package:posternung/core/strings/app_strings.dart';
 import 'package:posternung/core/router/route_state_guard.dart';
 import 'package:posternung/features/auth/domain/entities/auth_user.dart';
 import 'package:posternung/features/auth/presentation/providers/auth_providers.dart';
@@ -22,11 +24,14 @@ import 'package:posternung/features/auth/presentation/screens/register_screen.da
 import 'package:posternung/features/checkout/domain/entities/order.dart';
 import 'package:posternung/core/catalog/order_status.dart';
 import 'package:posternung/features/checkout/domain/entities/reservation.dart';
+import 'package:posternung/features/checkout/domain/repositories/checkout_repository.dart';
 import 'package:posternung/features/checkout/presentation/providers/checkout_flow_provider.dart';
+import 'package:posternung/features/checkout/presentation/providers/checkout_providers.dart';
 import 'package:posternung/features/checkout/presentation/providers/checkout_view_model.dart';
 import 'package:posternung/features/checkout/presentation/screens/checkout_screen.dart';
 import 'package:posternung/features/checkout/presentation/state/checkout_state.dart';
 import 'package:posternung/features/checkout/presentation/widgets/checkout_address_form.dart';
+import 'package:posternung/features/checkout/presentation/widgets/checkout_countdown_header.dart';
 import 'package:posternung/features/checkout/presentation/widgets/checkout_order_created_view.dart';
 import 'package:posternung/features/checkout/presentation/widgets/checkout_reservation_lost_view.dart';
 import 'package:posternung/features/home/presentation/screens/home_screen.dart';
@@ -35,6 +40,8 @@ import 'package:posternung/features/orders/domain/entities/paginated_orders.dart
 import 'package:posternung/features/orders/domain/repositories/orders_repository.dart';
 import 'package:posternung/features/orders/presentation/providers/orders_providers.dart';
 import 'package:posternung/features/orders/presentation/screens/orders_screen.dart';
+import 'package:posternung/features/payment/presentation/providers/payment_providers.dart';
+import 'package:posternung/features/payment/presentation/screens/order_payment_screen.dart';
 import 'package:posternung/features/poster/domain/entities/paginated_posters.dart';
 import 'package:posternung/features/poster/domain/entities/poster_detail.dart';
 import 'package:posternung/features/poster/domain/entities/poster_status.dart';
@@ -42,6 +49,7 @@ import 'package:posternung/features/poster/domain/repositories/poster_repository
 import 'package:posternung/features/poster/presentation/providers/poster_providers.dart';
 import 'package:posternung/features/poster/presentation/screens/poster_detail_screen.dart';
 import 'package:posternung/features/privacy/presentation/screens/privacy_screen.dart';
+import 'package:posternung/features/terms/presentation/screens/terms_screen.dart';
 import 'package:posternung/features/profile/presentation/screens/profile_screen.dart';
 
 import '../../support/checkout_flow_harness.dart';
@@ -49,11 +57,15 @@ import '../../support/email_verification_flow_harness.dart';
 import '../../support/manual_stopwatch.dart';
 import '../../support/orders_fixtures.dart';
 import '../../support/otp_flow_harness.dart';
+import '../../support/payment_fixtures.dart';
+import '../../support/payment_harness.dart';
 import '../../support/router_harness.dart';
 
 class _MockPosterRepository extends Mock implements PosterRepository {}
 
 class _MockOrdersRepository extends Mock implements OrdersRepository {}
+
+class _MockCheckoutRepository extends Mock implements CheckoutRepository {}
 
 /// A stand-in for the real view model — `LoginScreen` and the OTP screen
 /// both read `authViewModelProvider`, and the real one talks to Firebase at
@@ -63,8 +75,8 @@ class _NoopAuthViewModel extends AuthViewModel {
   FutureOr<void> build() {}
 }
 
-PosterDetail _poster() => PosterDetail(
-  id: 'p1',
+PosterDetail _poster({String id = 'p1'}) => PosterDetail(
+  id: id,
   title: 'Blade Runner',
   price: '450.00',
   status: PosterStatus.available,
@@ -134,10 +146,13 @@ void main() {
 
   late _MockPosterRepository repository;
   late _MockOrdersRepository ordersRepository;
+  late MockPaymentRepository paymentRepository;
 
   setUp(() {
     repository = _MockPosterRepository();
     ordersRepository = _MockOrdersRepository();
+    paymentRepository = MockPaymentRepository();
+    registerFallbackValue('');
     when(
       () => repository.listPosters(
         limit: any(named: 'limit'),
@@ -188,6 +203,7 @@ void main() {
           authViewModelProvider.overrideWith(_NoopAuthViewModel.new),
           posterRepositoryProvider.overrideWithValue(repository),
           ordersRepositoryProvider.overrideWithValue(ordersRepository),
+          paymentRepositoryProvider.overrideWithValue(paymentRepository),
           otpFlowProvider.overrideWith(() => SeededOtpFlow(otpFlow)),
           emailVerificationFlowProvider.overrideWith(
             () => SeededEmailVerificationFlow(emailVerificationFlow),
@@ -453,6 +469,405 @@ void main() {
     );
 
     testWidgets(
+      '${AppRoutes.orderPaymentPath} signed in is the payment page for THAT '
+      'order id — taken from the path, asked of the API, nothing in `extra`',
+      (tester) async {
+        when(() => paymentRepository.getOrderPayment(any())).thenAnswer(
+          (_) async =>
+              orderPaymentFixture(isPaymentOverdue: true, bankTransfer: null),
+        );
+        final GoRouter router = await pumpAt(
+          tester,
+          AppRoutes.orderPayment(uuid),
+          session: const AsyncData<AuthUser?>(
+            AuthUser(uid: 'u1', email: 'a@b.co'),
+          ),
+        );
+
+        expect(find.byType(OrderPaymentScreen), findsOneWidget);
+        expect(
+          tester
+              .widget<OrderPaymentScreen>(find.byType(OrderPaymentScreen))
+              .orderId,
+          uuid,
+        );
+        verify(() => paymentRepository.getOrderPayment(uuid)).called(1);
+        expect(router.state.uri.toString(), '/orders/$uuid/payment');
+        expect(router.state.extra, isNull);
+        expect(find.byType(LoginScreen), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '${AppRoutes.orderPaymentPath} reached by NAME with only the id '
+      'parameter lands on the same page (both doors use one route)',
+      (tester) async {
+        when(() => paymentRepository.getOrderPayment(any())).thenAnswer(
+          (_) async =>
+              orderPaymentFixture(isPaymentOverdue: true, bankTransfer: null),
+        );
+        when(
+          () => ordersRepository.listMyOrders(
+            limit: any(named: 'limit'),
+            offset: any(named: 'offset'),
+          ),
+        ).thenAnswer(
+          (_) async =>
+              const PaginatedOrders(items: [], total: 0, limit: 100, offset: 0),
+        );
+        final GoRouter router = await pumpAt(
+          tester,
+          AppRoutes.ordersPath,
+          session: const AsyncData<AuthUser?>(
+            AuthUser(uid: 'u1', email: 'a@b.co'),
+          ),
+        );
+        router.goNamed(
+          AppRoutes.orderPaymentName,
+          pathParameters: {AppRoutes.orderIdParam: uuid},
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(OrderPaymentScreen), findsOneWidget);
+        expect(router.state.uri.toString(), AppRoutes.orderPayment(uuid));
+        expect(router.state.extra, isNull);
+      },
+    );
+
+    testWidgets(
+      '${AppRoutes.orderPaymentPath} — door 1 (a card on the orders tab): '
+      '"ไปชำระเงิน" opens the REAL payment page for the API\'s order id, '
+      'nothing in `extra`, and back returns to the orders tab, not home',
+      (tester) async {
+        when(
+          () => ordersRepository.listMyOrders(
+            limit: any(named: 'limit'),
+            offset: any(named: 'offset'),
+          ),
+        ).thenAnswer(
+          (_) async => PaginatedOrders(
+            items: [orderSummaryFixture(id: uuid)],
+            total: 1,
+            limit: 100,
+            offset: 0,
+          ),
+        );
+        when(() => paymentRepository.getOrderPayment(any())).thenAnswer(
+          (_) async =>
+              orderPaymentFixture(isPaymentOverdue: true, bankTransfer: null),
+        );
+        final GoRouter router = await pumpAt(
+          tester,
+          AppRoutes.ordersPath,
+          session: const AsyncData<AuthUser?>(
+            AuthUser(uid: 'u1', email: 'a@b.co'),
+          ),
+        );
+
+        await tester.tap(find.text(AppStrings.paymentEntryCta));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(OrderPaymentScreen), findsOneWidget);
+        expect(router.state.uri.toString(), AppRoutes.orderPayment(uuid));
+        expect(router.state.extra, isNull);
+        verify(() => paymentRepository.getOrderPayment(uuid)).called(1);
+
+        await tester.tap(find.byTooltip(AppStrings.checkoutBackButtonTooltip));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(OrdersScreen), findsOneWidget);
+        expect(router.state.uri.toString(), AppRoutes.ordersPath);
+        expect(find.byType(HomeScreen), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'L-10: a claim that fails on the network reloads the orders tab '
+      'underneath; when THAT reload fails too, its SnackBar does not land '
+      'on the payment page',
+      (tester) async {
+        var listCalls = 0;
+        when(
+          () => ordersRepository.listMyOrders(
+            limit: any(named: 'limit'),
+            offset: any(named: 'offset'),
+          ),
+        ).thenAnswer((_) async {
+          if (++listCalls == 1) {
+            return PaginatedOrders(
+              items: [orderSummaryFixture(id: uuid)],
+              total: 1,
+              limit: 100,
+              offset: 0,
+            );
+          }
+          throw const OrderException(code: 'network_error');
+        });
+        when(
+          () => paymentRepository.getOrderPayment(any()),
+        ).thenAnswer((_) async => orderPaymentFixture());
+        when(() => paymentRepository.claimOrderPayment(any())).thenAnswer(
+          (_) async => throw const OrderException(code: 'network_error'),
+        );
+        final GoRouter router = await pumpAt(
+          tester,
+          AppRoutes.ordersPath,
+          session: const AsyncData<AuthUser?>(
+            AuthUser(uid: 'u1', email: 'a@b.co'),
+          ),
+          settle: false,
+        );
+        await tester.pump();
+        await tester.pump();
+        await tester.tap(find.text(AppStrings.paymentEntryCta));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        expect(find.byType(OrderPaymentScreen), findsOneWidget);
+        expect(router.state.uri.toString(), AppRoutes.orderPayment(uuid));
+
+        final Finder claim = find.text(AppStrings.paymentClaimCta);
+        await tester.ensureVisible(claim);
+        await tester.pump();
+        await tester.tap(claim);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+
+        expect(listCalls, 2, reason: 'the orders tab was not reloaded');
+        expect(find.text(AppStrings.paymentClaimFailed), findsOneWidget);
+        expect(
+          find.text(AppStrings.ordersErrorTitle),
+          findsNothing,
+          reason: 'the list underneath spoke over the payment page',
+        );
+      },
+    );
+
+    // F-2 — the reload that failed underneath the payment page is not
+    // announced there; coming back must not show the old statuses in silence.
+    for (final reloadOnReturnWorks in [false, true]) {
+      testWidgets(
+        'F-2: back from the payment page after a failed reload underneath '
+        'reloads ONCE — '
+        '${reloadOnReturnWorks ? 'it works: fresh list, no SnackBar' : 'it fails too: the SnackBar, and no third attempt'}',
+        (tester) async {
+          var listCalls = 0;
+          when(
+            () => ordersRepository.listMyOrders(
+              limit: any(named: 'limit'),
+              offset: any(named: 'offset'),
+            ),
+          ).thenAnswer((_) async {
+            ++listCalls;
+            if (listCalls == 1 || (reloadOnReturnWorks && listCalls == 3)) {
+              return PaginatedOrders(
+                items: [orderSummaryFixture(id: uuid)],
+                total: 1,
+                limit: 100,
+                offset: 0,
+              );
+            }
+            throw const OrderException(code: 'network_error');
+          });
+          when(
+            () => paymentRepository.getOrderPayment(any()),
+          ).thenAnswer((_) async => orderPaymentFixture());
+          when(() => paymentRepository.claimOrderPayment(any())).thenAnswer(
+            (_) async => throw const OrderException(code: 'network_error'),
+          );
+          final GoRouter router = await pumpAt(
+            tester,
+            AppRoutes.ordersPath,
+            session: const AsyncData<AuthUser?>(
+              AuthUser(uid: 'u1', email: 'a@b.co'),
+            ),
+            settle: false,
+          );
+          await tester.pump();
+          await tester.pump();
+          await tester.tap(find.text(AppStrings.paymentEntryCta));
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 2));
+          final Finder claim = find.text(AppStrings.paymentClaimCta);
+          await tester.ensureVisible(claim);
+          await tester.pump();
+          await tester.tap(claim);
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          expect(listCalls, 2, reason: 'the reload underneath did not happen');
+
+          router.pop();
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 2));
+          await tester.pump(const Duration(seconds: 2));
+
+          expect(find.byType(OrdersScreen), findsOneWidget);
+          expect(listCalls, 3, reason: 'coming back must reload exactly once');
+          expect(
+            find.text(AppStrings.ordersErrorTitle),
+            reloadOnReturnWorks ? findsNothing : findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: find.byType(SnackBar),
+              matching: find.text(AppStrings.ordersErrorTitle),
+            ),
+            reloadOnReturnWorks ? findsNothing : findsOneWidget,
+          );
+          // The list is still there either way.
+          expect(find.text(AppStrings.paymentEntryCta), findsOneWidget);
+
+          // No loop: more time, and a rebuild, ask nothing more.
+          await tester.pump(const Duration(seconds: 30));
+          expect(listCalls, 3, reason: 'a failed reload must not be retried');
+        },
+      );
+    }
+
+    testWidgets('F-2 (negative): back from the payment page when the list '
+        'loaded fine asks nothing — the reload is for a failed load only', (
+      tester,
+    ) async {
+      var listCalls = 0;
+      when(
+        () => ordersRepository.listMyOrders(
+          limit: any(named: 'limit'),
+          offset: any(named: 'offset'),
+        ),
+      ).thenAnswer((_) async {
+        listCalls++;
+        return PaginatedOrders(
+          items: [orderSummaryFixture(id: uuid)],
+          total: 1,
+          limit: 100,
+          offset: 0,
+        );
+      });
+      when(
+        () => paymentRepository.getOrderPayment(any()),
+      ).thenAnswer((_) async => orderPaymentFixture());
+      final GoRouter router = await pumpAt(
+        tester,
+        AppRoutes.ordersPath,
+        session: const AsyncData<AuthUser?>(
+          AuthUser(uid: 'u1', email: 'a@b.co'),
+        ),
+        settle: false,
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.text(AppStrings.paymentEntryCta));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.byType(OrderPaymentScreen), findsOneWidget);
+
+      router.pop();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+
+      expect(find.byType(OrdersScreen), findsOneWidget);
+      expect(listCalls, 1);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('F-2 (in flight): back from the payment page while the '
+        'orders reload underneath is STILL running sends no second '
+        'GET /orders', (tester) async {
+      var listCalls = 0;
+      final hanging = Completer<PaginatedOrders>();
+      when(
+        () => ordersRepository.listMyOrders(
+          limit: any(named: 'limit'),
+          offset: any(named: 'offset'),
+        ),
+      ).thenAnswer((_) {
+        listCalls++;
+        if (listCalls == 1) {
+          return Future.value(
+            PaginatedOrders(
+              items: [orderSummaryFixture(id: uuid)],
+              total: 1,
+              limit: 100,
+              offset: 0,
+            ),
+          );
+        }
+        if (listCalls == 2) {
+          return Future<PaginatedOrders>.error(
+            const OrderException(code: 'network_error'),
+          );
+        }
+        return hanging.future;
+      });
+      when(
+        () => paymentRepository.getOrderPayment(any()),
+      ).thenAnswer((_) async => orderPaymentFixture());
+      when(() => paymentRepository.claimOrderPayment(any())).thenAnswer(
+        (_) async => throw const OrderException(code: 'network_error'),
+      );
+      final GoRouter router = await pumpAt(
+        tester,
+        AppRoutes.ordersPath,
+        session: const AsyncData<AuthUser?>(
+          AuthUser(uid: 'u1', email: 'a@b.co'),
+        ),
+        settle: false,
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.text(AppStrings.paymentEntryCta));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      final Finder claim = find.text(AppStrings.paymentClaimCta);
+      for (var i = 0; i < 2; i++) {
+        await tester.ensureVisible(claim);
+        await tester.pump();
+        await tester.tap(claim);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(listCalls, 3, reason: 'premise: the 2nd reload is hanging');
+
+      router.pop();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+
+      expect(find.byType(OrdersScreen), findsOneWidget);
+      expect(listCalls, 3, reason: 'a reload was stacked on one in flight');
+      hanging.complete(
+        PaginatedOrders(
+          items: [orderSummaryFixture(id: uuid)],
+          total: 1,
+          limit: 100,
+          offset: 0,
+        ),
+      );
+      await tester.pump();
+    });
+
+    testWidgets(
+      '${AppRoutes.orderPaymentPath} signed out is LoginScreen and the API '
+      'is never asked',
+      (tester) async {
+        await pumpAt(
+          tester,
+          AppRoutes.orderPayment(uuid),
+          session: const AsyncData<AuthUser?>(null),
+        );
+        expect(find.byType(LoginScreen), findsOneWidget);
+        expect(find.byType(OrderPaymentScreen), findsNothing);
+        verifyNever(() => paymentRepository.getOrderPayment(any()));
+      },
+    );
+
+    test('${AppRoutes.orderPaymentName} is registered once, and the builder '
+        'puts only the id in the path', () {
+      expect(AppRoutes.allNames, contains('orderPayment'));
+      expect(AppRoutes.allPaths, contains('/orders/:orderId/payment'));
+      expect(AppRoutes.orderPayment('abc'), '/orders/abc/payment');
+      expect(Uri.parse(AppRoutes.orderPayment('abc')).queryParameters, isEmpty);
+    });
+
+    testWidgets(
       '${AppRoutes.profilePath} is the gate — signed in it is the profile '
       'screen (SCR-07 B7)',
       (tester) async {
@@ -529,6 +944,21 @@ void main() {
           session: const AsyncData<AuthUser?>(null),
         );
         expect(find.byType(PrivacyScreen), findsOneWidget);
+        expect(find.byType(LoginScreen), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '${AppRoutes.termsPath} is TermsScreen — public like /privacy, and a '
+      'separate page from it (SCR-08 AC-19, ADR-0038)',
+      (tester) async {
+        await pumpAt(
+          tester,
+          AppRoutes.termsPath,
+          session: const AsyncData<AuthUser?>(null),
+        );
+        expect(find.byType(TermsScreen), findsOneWidget);
+        expect(find.byType(PrivacyScreen), findsNothing);
         expect(find.byType(LoginScreen), findsNothing);
       },
     );
@@ -1133,13 +1563,20 @@ void main() {
     // at all, so `_onCountdownExpired`'s guard was never actually exercised
     // — removing it did not turn the test red. Confirmed by running the
     // guard-removal mutation against that version first.
-    Future<GoRouter> pumpOnCheckout(WidgetTester tester) async {
+    Future<GoRouter> pumpOnCheckout(
+      WidgetTester tester, {
+      CheckoutRepository? checkoutRepository,
+    }) async {
       late GoRouter router;
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            if (checkoutRepository != null)
+              checkoutRepositoryProvider.overrideWithValue(checkoutRepository),
             authViewModelProvider.overrideWith(_NoopAuthViewModel.new),
             posterRepositoryProvider.overrideWithValue(repository),
+            paymentRepositoryProvider.overrideWithValue(paymentRepository),
+            ordersRepositoryProvider.overrideWithValue(ordersRepository),
             sessionProvider.overrideWithValue(
               const AsyncData<AuthUser?>(AuthUser(uid: 'u1', email: 'a@b.co')),
             ),
@@ -1168,6 +1605,151 @@ void main() {
       expect(find.byType(CheckoutScreen), findsOneWidget);
       return router;
     }
+
+    testWidgets('door 2 (after ordering): "ไปชำระเงิน" opens the REAL payment '
+        'page for the order id, nothing in `extra`; back is the ORDERS tab '
+        'read fresh (the new order on it), not the order-created view that '
+        'still says "รอชำระเงิน" (M-3)', (tester) async {
+      when(() => paymentRepository.getOrderPayment(any())).thenAnswer(
+        (_) async =>
+            orderPaymentFixture(isPaymentOverdue: true, bankTransfer: null),
+      );
+      when(
+        () => ordersRepository.listMyOrders(
+          limit: any(named: 'limit'),
+          offset: any(named: 'offset'),
+        ),
+      ).thenAnswer(
+        (_) async => PaginatedOrders(
+          items: [orderSummaryFixture(id: 'o1', orderNo: 'PN-261216-0042')],
+          total: 1,
+          limit: 100,
+          offset: 0,
+        ),
+      );
+      final GoRouter router = await pumpOnCheckout(tester);
+      container.read(checkoutViewModelProvider.notifier).state =
+          CheckoutOrderCreated(_order());
+      await tester.pump();
+
+      await tester.tap(find.text(AppStrings.paymentEntryCta));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+
+      expect(find.byType(OrderPaymentScreen), findsOneWidget);
+      expect(router.state.uri.toString(), AppRoutes.orderPayment('o1'));
+      expect(router.state.extra, isNull);
+      verify(() => paymentRepository.getOrderPayment('o1')).called(1);
+      // H-2: `go(orders)` removes `/checkout` without a `didPop`; the flow
+      // (and its reservation timer) must still end — the order exists.
+      expect(
+        container.read(checkoutFlowProvider),
+        isNull,
+        reason: 'leaving /checkout for the payment page left the flow open',
+      );
+
+      await tester.tap(find.byTooltip(AppStrings.checkoutBackButtonTooltip));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+
+      expect(find.byType(OrderPaymentScreen), findsNothing);
+      expect(find.byType(CheckoutOrderCreatedView), findsNothing);
+      await tester.pump();
+      expect(find.byType(OrdersScreen), findsOneWidget);
+      expect(router.state.uri.toString(), AppRoutes.ordersPath);
+      expect(find.text('PN-261216-0042'), findsOneWidget);
+      verify(
+        () => ordersRepository.listMyOrders(
+          limit: any(named: 'limit'),
+          offset: any(named: 'offset'),
+        ),
+      ).called(1);
+    });
+
+    testWidgets('H-2: after "ไปชำระเงิน", "ซื้อเลย" on ANOTHER poster reaches '
+        'that poster\'s checkout with the new reservation\'s own clock '
+        '(the old flow did not swallow it), and back is still /orders', (
+      tester,
+    ) async {
+      when(() => paymentRepository.getOrderPayment(any())).thenAnswer(
+        (_) async =>
+            orderPaymentFixture(isPaymentOverdue: true, bankTransfer: null),
+      );
+      when(
+        () => ordersRepository.listMyOrders(
+          limit: any(named: 'limit'),
+          offset: any(named: 'offset'),
+        ),
+      ).thenAnswer(
+        (_) async => PaginatedOrders(
+          items: [orderSummaryFixture(id: 'o1', orderNo: 'PN-261216-0042')],
+          total: 1,
+          limit: 100,
+          offset: 0,
+        ),
+      );
+      final checkoutRepository = _MockCheckoutRepository();
+      final DateTime created = DateTime.utc(2026, 12, 16, 10);
+      when(() => checkoutRepository.reserveListing('p2')).thenAnswer(
+        (_) async => Reservation(
+          id: 'r2',
+          posterId: 'p2',
+          createdAt: created,
+          expiresAt: created.add(const Duration(minutes: 15)),
+          serverReceivedAt: created,
+        ),
+      );
+      when(
+        () => repository.getPosterDetail('p2'),
+      ).thenAnswer((_) async => _poster(id: 'p2'));
+      final GoRouter router = await pumpOnCheckout(
+        tester,
+        checkoutRepository: checkoutRepository,
+      );
+      container.read(checkoutViewModelProvider.notifier).state =
+          CheckoutOrderCreated(_order());
+      await tester.pump();
+      await tester.tap(find.text(AppStrings.paymentEntryCta));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.byType(OrderPaymentScreen), findsOneWidget);
+      expect(container.read(checkoutFlowProvider), isNull);
+
+      // Back to the orders tab, then open another poster.
+      await tester.tap(find.byTooltip(AppStrings.checkoutBackButtonTooltip));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(router.state.uri.toString(), AppRoutes.ordersPath);
+      router.push(AppRoutes.posterDetail('p2'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+
+      // The button sits below the fold of a lazy sliver list.
+      final Finder buyNow = find.text(AppStrings.posterDetailBuyNowButtonLabel);
+      await tester.scrollUntilVisible(buyNow, 300);
+      await tester.tap(buyNow);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+
+      expect(find.byType(CheckoutScreen), findsOneWidget);
+      expect(router.state.uri.toString(), AppRoutes.checkoutPath);
+      final CheckoutFlowState? flow = container.read(checkoutFlowProvider);
+      expect(flow?.reservation.posterId, 'p2');
+      // The new reservation's span is 15 minutes (the seeded one was 30); the
+      // flow's real `Stopwatch` has run a few ms, so the header floors to
+      // 14:59 — either is the new clock, 30:00/29:59 would be the old one.
+      expect(
+        find.descendant(
+          of: find.byType(CheckoutCountdownHeader),
+          matching: find.byWidgetPredicate(
+            (Widget w) =>
+                w is Text && const <String>{'15:00', '14:59'}.contains(w.data),
+          ),
+        ),
+        findsOneWidget,
+        reason: 'the countdown is not the new reservation\'s own span',
+      );
+    });
 
     testWidgets('(a) OrderCreated → back home → reserving a new poster reaches '
         'CheckoutReady for the new flow, not the previous OrderCreatedView. '
@@ -1214,8 +1796,8 @@ void main() {
     // ✏️ Corrected 2026-09-16 at code-critic round 2 (SCR-07 slice B, N-3).
     // The doc comment used to claim this router-level test could not
     // mutation-lock the guard at all, because `tester.pump()` with no
-    // duration doesn't fire the `Future(() {})` `CheckoutFlowObserver.didPop`
-    // defers its `checkoutFlowProvider` clearing into — so the popped screen
+    // duration doesn't fire the `Future(() {})` `CheckoutFlowObserver`
+    // (`didPop`/`didRemove`) defers its `checkoutFlowProvider` clearing into — so the popped screen
     // and its ViewModel looked torn down "together" only because the
     // observer's side effect hadn't run yet, not because they actually were.
     // That was never a real timing race; `pump(Duration.zero)` flushes that
@@ -1308,6 +1890,42 @@ void main() {
         expect(container.read(checkoutFlowProvider), isNotNull);
         return router;
       }
+
+      testWidgets('H-2: go() elsewhere (removes the page, no didPop) ends the '
+          'flow', (tester) async {
+        final GoRouter router = await pumpOnCheckout(tester);
+
+        router.go(AppRoutes.ordersPath);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+
+        expect(find.byType(CheckoutScreen), findsNothing);
+        expect(
+          container.read(checkoutFlowProvider),
+          isNull,
+          reason: 'the flow outlived /checkout after a go() that removed it',
+        );
+      });
+
+      testWidgets('F-5: a NEW flow written between the pop and the observer\'s '
+          'deferred clear survives — the clear is for the flow that left, not '
+          'for whatever is there a turn later', (tester) async {
+        final GoRouter router = await pumpOnCheckout(tester);
+        final CheckoutFlowState replacement = _checkoutFlow();
+
+        router.pop();
+        // Same turn as the pop, before the deferred clear runs.
+        container.read(checkoutFlowProvider.notifier).start(replacement);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+
+        expect(find.byType(CheckoutScreen), findsNothing);
+        expect(
+          container.read(checkoutFlowProvider),
+          same(replacement),
+          reason: 'the clear removed a flow that was not the one that left',
+        );
+      });
 
       testWidgets('a refresh does NOT end the flow', (tester) async {
         final GoRouter router = await pumpOnCheckout(tester);

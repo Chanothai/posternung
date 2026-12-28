@@ -4,6 +4,7 @@ import '../../../../core/design_system/app_spacing.dart';
 import '../../../../core/strings/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/utils/countdown_formatter.dart';
 
 /// The pinned "time remaining" banner (SCR-07 AC-8 — "ต้องเห็นตลอดหน้า").
 /// A [SliverPersistentHeader] so it stays visible while the form below it
@@ -22,18 +23,6 @@ class CheckoutCountdownHeader extends StatelessWidget {
       delegate: _CountdownHeaderDelegate(remaining: remaining),
     );
   }
-}
-
-/// mm:ss, hand-formatted — no `intl` in this project. Clamped at 99:59 so a
-/// stale/negative span (should never happen — `ReservationCountdownNotifier`
-/// already floors at [Duration.zero]) can never render a negative sign.
-String formatCountdownMmSs(Duration remaining) {
-  final Duration safe = remaining.isNegative ? Duration.zero : remaining;
-  final int totalSeconds = safe.inSeconds.clamp(0, 99 * 60 + 59);
-  final int minutes = totalSeconds ~/ 60;
-  final int seconds = totalSeconds % 60;
-  return '${minutes.toString().padLeft(2, '0')}:'
-      '${seconds.toString().padLeft(2, '0')}';
 }
 
 class _CountdownHeaderDelegate extends SliverPersistentHeaderDelegate {

@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/design_system/app_radius.dart';
-import '../../../../core/design_system/app_spacing.dart';
-import '../../../../core/strings/app_strings.dart';
-import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_text_styles.dart';
-import '../../domain/entities/order_display_status.dart';
+import '../design_system/app_radius.dart';
+import '../design_system/app_spacing.dart';
+import '../strings/app_strings.dart';
+import '../theme/app_colors.dart';
+import '../theme/app_text_styles.dart';
+import '../catalog/order_display_status.dart';
 
 /// The pill that names an order's state. Colour is a hint, never the only
 /// signal — the label always says it in words.
