@@ -39,8 +39,9 @@ support notice and copy button sit in `core/widgets/`, because `payment/` reads 
   is only a status this build doesn't know. Every date goes through
   `core/utils/date_formatter.dart`.
 - 🔴 **"หมดเวลาชำระ" is the server's word.** `is_payment_overdue` is computed
-  with the server clock and nothing was cancelled or released (A7-D3, BL-193).
-  The note says "ยังไม่ถูกยกเลิกในระบบ"; never write "ยกเลิกแล้ว"/"ปล่อยของแล้ว",
+  with the server clock; while it is true the order is not cancelled yet, and the
+  server cancels it later (`ADR-0035` A13-D1, `ADR-0034` A2). The note says it
+  *will be* cancelled (A13-D5); never write "ยกเลิกแล้ว"/"ปล่อยของแล้ว",
   and never compare `payment_due_at` with `DateTime.now()` (`security-baseline` §4).
 - 🔴 **`cancellation_reason` is shown verbatim** when payment was rejected —
   it is the admin's text for the buyer (A7-D2). Null → badge only.
