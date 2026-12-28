@@ -336,7 +336,8 @@ abstract final class AppStrings {
   static const String externalLinkDialogConfirmCta = 'เปิดลิงก์';
 
   // --- Orders (SCR-09 small version, ADR-0035 Amendment 7) ---
-  // Wording of the six badges and their notes is A7-D7 (owner-approved):
+  // Wording of the six badges and their notes is A7-D7 (owner-approved; the
+  // overdue note was replaced by A13-D5):
   // "การชำระเงิน", never "สลิป" (D1 removed the slip from the app).
 
   /// LINE account that stands in for a "report a problem" button (A7-D5 —
@@ -384,12 +385,15 @@ abstract final class AppStrings {
   /// *why* — see `orderDisplayStatusOf`.
   static const String ordersStatusOther = 'สถานะอื่น ๆ';
 
-  /// 🔴 Must never say the order was cancelled or the poster released —
-  /// `is_payment_overdue` is a display value, nothing was written (A7-D3,
-  /// BL-193).
+  /// 🔴 Says the order *will be* cancelled, never that it was: overdue is a
+  /// display value until the server cancels the order (`ADR-0035` A13-D1,
+  /// `ADR-0034` A2). Owner-approved wording (A13-D5) — no number of minutes,
+  /// because the wait is server config. Names the "ฉันโอนแล้ว" button
+  /// ([paymentClaimCta]) on the payment page.
   static const String ordersOverdueNote =
-      'คำสั่งซื้อยังไม่ถูกยกเลิกในระบบ '
-      'หากโอนเงินแล้วโปรดติดต่อ LINE $supportLineId';
+      'เลยกำหนดชำระแล้ว คำสั่งซื้อจะถูกยกเลิกอัตโนมัติ '
+      'หากโอนเงินแล้ว กรุณากด "ฉันโอนแล้ว" โดยเร็ว '
+      'หรือติดต่อ LINE $supportLineId';
   static const String ordersRejectedReasonPrefix = 'เหตุผล: ';
   static const String ordersCarrierPrefix = 'ขนส่ง: ';
   static const String ordersTrackingPrefix = 'เลขพัสดุ: ';

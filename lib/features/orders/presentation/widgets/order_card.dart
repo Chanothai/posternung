@@ -176,7 +176,8 @@ class OrderCard extends StatelessWidget {
           ?shippedLine,
         ];
       case OrderDisplayStatus.paymentOverdue:
-        // 🔴 A7-D3: nothing was cancelled or released — say only that.
+        // 🔴 Not cancelled *yet* — the note says it will be (A13-D5), never
+        // that it was.
         return [const _Note(AppStrings.ordersOverdueNote), ?shippedLine];
       case OrderDisplayStatus.paymentRejected:
         final reason = order.cancellationReason;

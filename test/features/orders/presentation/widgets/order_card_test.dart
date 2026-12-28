@@ -170,6 +170,12 @@ void main() {
         createdAt: DateTime(2026, 12, 28),
         paymentDueAt: DateTime(2026, 12, 28, 23, 59),
       );
+      // The longest note on any card.
+      final overdue = orderSummaryFixture(
+        orderNo: 'PN-261231-0123',
+        createdAt: DateTime(2026, 12, 28),
+        isPaymentOverdue: true,
+      );
 
       for (final width in [320.0, 375.0, 402.0]) {
         for (final scale in [1.0, 1.5, 2.0]) {
@@ -195,6 +201,7 @@ void main() {
                               children: [
                                 OrderCard(order: worst),
                                 OrderCard(order: due),
+                                OrderCard(order: overdue),
                               ],
                             ),
                           ),
@@ -211,9 +218,10 @@ void main() {
             // the buyer can still copy the number, and the date is not gone
             expect(
               find.byTooltip(AppStrings.ordersCopyOrderNoTooltip),
-              findsNWidgets(2),
+              findsNWidgets(3),
             );
-            expect(find.text('28 ธ.ค. 2569'), findsNWidgets(2));
+            expect(find.text('28 ธ.ค. 2569'), findsNWidgets(3));
+            expect(find.text(AppStrings.ordersOverdueNote), findsOneWidget);
           });
         }
       }
@@ -365,16 +373,23 @@ void main() {
   });
 
   group('per-status notes', () {
-    testWidgets('overdue: the A7-D7 sentence, and it never claims a '
+    testWidgets('overdue: the A13-D5 sentence, and it never claims a '
         'cancellation or a release', (tester) async {
       await _pump(tester, orderSummaryFixture(isPaymentOverdue: true));
 
       expect(find.text(AppStrings.ordersOverdueNote), findsOneWidget);
       expect(
         AppStrings.ordersOverdueNote,
-        // A7-D7, character for character.
-        'คำสั่งซื้อยังไม่ถูกยกเลิกในระบบ '
-        'หากโอนเงินแล้วโปรดติดต่อ LINE @frameshine',
+        // A13-D5, character for character.
+        'เลยกำหนดชำระแล้ว คำสั่งซื้อจะถูกยกเลิกอัตโนมัติ '
+        'หากโอนเงินแล้ว กรุณากด "ฉันโอนแล้ว" โดยเร็ว '
+        'หรือติดต่อ LINE @frameshine',
+      );
+      // The note names a button on the payment page — same words, or the buyer
+      // looks for one that doesn't exist.
+      expect(
+        AppStrings.ordersOverdueNote,
+        contains('"${AppStrings.paymentClaimCta}"'),
       );
       // Closed-world over every string on the card: nothing says cancelled
       // or released.
@@ -453,6 +468,23 @@ void main() {
       expect(find.textContaining('ปฏิเสธ'), findsNothing);
       expect(find.textContaining('เหตุผล'), findsNothing);
       expect(find.text('ยกเลิกแล้ว'), findsOneWidget);
+    });
+
+    testWidgets('cancelled by the server for non-payment (no payment row, a '
+        'reason on the row): the neutral badge, no reason (A13-D3)', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        orderSummaryFixture(
+          status: OrderStatus.cancelled,
+          cancellationReason: 'คำสั่งซื้อถูกยกเลิกเพราะเลยกำหนดชำระเงินแล้ว',
+        ),
+      );
+      expect(find.text('ยกเลิกแล้ว'), findsOneWidget);
+      expect(find.textContaining('เลยกำหนดชำระ'), findsNothing);
+      expect(find.textContaining('เหตุผล'), findsNothing);
+      expect(find.text(AppStrings.ordersOverdueNote), findsNothing);
     });
 
     testWidgets('shipped: carrier, tracking number, copy button, 7-day '
