@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show KeepAliveLink;
 
 import '../../../../core/error/auth_cancelled_exception.dart';
+import '../../../../core/error/auth_exception.dart';
 import '../../data/datasources/auth_remote_data_source.dart';
 import '../../data/repositories/auth_repository_impl.dart';
 import '../../domain/entities/auth_user.dart';
@@ -130,22 +132,6 @@ class AuthViewModel extends AsyncNotifier<void> {
     if (state.hasError) state = const AsyncData(null);
   }
 
-  /// Clears both sessions — the active one signs the user out, the other is
-  /// already empty and clears harmlessly. The backend clear runs in `finally`
-  /// so a Firebase sign-out failure can never leave backend JWTs on disk
-  /// with `sessionProvider` still reporting authenticated; the original
-  /// error still propagates to `state` via `AsyncValue.guard`.
-  Future<void> signOut() async {
-    state = const AsyncLoading();
-    state = await AsyncValue.guard(() async {
-      try {
-        await ref.read(signOutProvider)();
-      } finally {
-        await ref.read(backendSessionProvider.notifier).signOut();
-      }
-    });
-  }
-
   /// Social sign-in can be aborted by the user (the native account picker).
   /// That surfaces as `AuthCancelledException`, which is not a
   /// failure — reset to idle silently rather than showing an error. Can't
@@ -167,3 +153,51 @@ class AuthViewModel extends AsyncNotifier<void> {
 final authViewModelProvider = AsyncNotifierProvider<AuthViewModel, void>(
   AuthViewModel.new,
 );
+
+/// Sign-out's own lifecycle, deliberately apart from [AuthViewModel]: that
+/// state is what `LoginScreen` renders, and a sign-out failure must never
+/// surface there.
+///
+/// autoDispose, so an error is forgotten once the profile page is left; kept
+/// alive while a sign-out is running, so coming back to the page finds it
+/// still loading instead of an armed button.
+class SignOutViewModel extends AsyncNotifier<void> {
+  @override
+  FutureOr<void> build() {}
+
+  /// The backend session decides the outcome. It is the only definition of
+  /// "signed in" (ADR-0021 D1), so a Firebase failure is logged and does not
+  /// stop, or fail, the sign-out. A call made while one is running is ignored.
+  Future<void> signOut() async {
+    if (state.isLoading) return;
+    final KeepAliveLink keepAlive = ref.keepAlive();
+    final SignOut signOutFirebase = ref.read(signOutProvider);
+    final BackendSessionNotifier session = ref.read(
+      backendSessionProvider.notifier,
+    );
+    final void Function(String) log = ref.read(signOutLogProvider);
+    state = const AsyncLoading();
+    try {
+      try {
+        await signOutFirebase();
+      } catch (error) {
+        // This line carries the code only, never the SDK's message, which may
+        // name the user. (The data layer below still logs that message in
+        // debug builds, per ADR-0017 D7.)
+        final String code = error is AuthException ? error.code : 'unknown';
+        log(
+          'firebase sign-out failed (code=$code); clearing this device anyway',
+        );
+      }
+      final AsyncValue<void> result = await AsyncValue.guard(session.signOut);
+      if (ref.mounted) state = result;
+    } finally {
+      keepAlive.close();
+    }
+  }
+}
+
+final signOutViewModelProvider =
+    AsyncNotifierProvider.autoDispose<SignOutViewModel, void>(
+      SignOutViewModel.new,
+    );

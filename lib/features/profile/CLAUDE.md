@@ -1,8 +1,7 @@
 # lib/features/profile/
 
-SCR-07 B7 — the profile tab of `core/widgets/app_bottom_nav_bar.dart`. Shows
-the signed-in identity and the one action this round has: sign out, behind a
-confirm dialog.
+SCR-10 — the profile tab of `core/widgets/app_bottom_nav_bar.dart`: the
+signed-in identity, a menu, and sign out behind a confirm dialog.
 
 ```
 presentation/
@@ -12,12 +11,18 @@ presentation/
 ## Things worth knowing before touching this feature
 
 - **No `data/`/`domain/` folder, and don't add one.** `ProfileScreen` reads
-  `sessionProvider` (published by `features/auth/`) and calls
-  `authViewModelProvider.notifier.signOut()` (also `features/auth/`) — both
-  already exist, so there is no repository call of this feature's own to
-  justify either layer (root `CLAUDE.md`'s "a feature only has the layers it
-  needs"). Account-settings-style additions (edit name, addresses, etc.) are
-  SCR-10's call, not a reason to scaffold empty layers here now.
+  `sessionProvider` and calls `signOutViewModelProvider.notifier.signOut()`,
+  both published by `features/auth/`, so there is no repository call of this
+  feature's own (root `CLAUDE.md`'s "a feature only has the layers it needs").
+- **Menu (SCR-10 AC-2).** `คำสั่งซื้อของฉัน` uses `context.go` (orders is a
+  tab); terms and privacy are two separate rows and use `context.push`, so back
+  returns here. `ช่วยเหลือและติดต่อ` is text only — no ripple, no chevron, so
+  it doesn't read as tappable. **No row may do nothing when tapped**;
+  `profile_screen_test.dart` lists every tap target on the page from the
+  semantics tree, so a new row has to be added there too.
+- **The identity card claims nothing without a user.** A loading session shows
+  a spinner, an empty one shows nothing. `เข้าสู่ระบบด้วยเบอร์โทร` appears
+  only when there *is* a user and `email` is null.
 - 🔴 **The identity line never shows a phone number.** `AuthUser` is
   `uid` + `email?` only; a phone-authenticated user has `email == null`, and
   the screen shows `AppStrings.profilePhoneLoginLabel` ("เข้าสู่ระบบด้วยเบอร์
@@ -27,11 +32,16 @@ presentation/
   `profile_screen_test.dart` both assert no phone-shaped string ever renders
   here.
 - **Sign-out requires confirmation.** `_confirmSignOut` shows an `AlertDialog`
-  before calling `signOut()` — this replaced the old
-  `HomeBottomNavBar`'s Profile tab, which called
-  `ref.read(authViewModelProvider.notifier).signOut()` directly on tap, with
-  no confirmation at all. Don't reintroduce a direct-signOut tap target
-  anywhere in this feature.
+  (`scrollable: true`, or it overflows on a small screen at large text sizes)
+  before calling `signOut()`. Don't reintroduce a direct-signOut tap target
+  anywhere in this feature. The copy must not promise that other devices are
+  signed out or that access ends at once (AC-4: an access token stays valid
+  until it expires).
+- **While signing out** the button shows a spinner and is disabled. A failure
+  shows `AuthErrorBanner` above the button (`onDarkGround: true` for contrast,
+  wrapped in a live region); tapping the button again retries. The spinner
+  carries the button's screen-reader name.
+  See `features/auth/CLAUDE.md` for which failures count.
 - **Dialog dismissal goes through `context.pop<bool>(...)`, not
   `Navigator.of(context)`.** `lib/` bans `Navigator` outright
   (`test/core/router/no_imperative_navigation_test.dart`, empty allowlist).

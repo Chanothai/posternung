@@ -13,6 +13,7 @@ import '../../data/datasources/email_password_sign_in_data_source.dart';
 import '../../data/datasources/google_sign_in_data_source.dart';
 import '../../data/datasources/phone_sign_in_data_source.dart';
 import '../../domain/entities/auth_user.dart';
+import '../auth_error_display.dart';
 
 final googleSignInDataSourceProvider = Provider<GoogleSignInDataSource>(
   // `FirebaseAuth.instance` directly (not via `firebaseAuthProvider` in
@@ -33,6 +34,12 @@ final phoneSignInDataSourceProvider = Provider<PhoneSignInDataSource>(
 
 final backendAuthDataSourceProvider = Provider<BackendAuthDataSource>(
   (ref) => BackendAuthDataSourceImpl(ref.watch(dioProvider)),
+);
+
+/// Where sign-out's diagnostic lines go. A provider so a test can read what
+/// would be logged.
+final signOutLogProvider = Provider<void Function(String message)>(
+  (ref) => logSignOutProblem,
 );
 
 /// The backend JWT session for every sign-in method (email/password,
@@ -62,7 +69,17 @@ class BackendSessionNotifier extends AsyncNotifier<AuthUser?> {
         state = const AsyncData(null);
       }
     });
-    return _restore();
+    return _restoreUnlessSuperseded();
+  }
+
+  /// A restore can still be on the wire when the user, shown the login screen
+  /// by `AuthGate`'s deadline, signs in. Whatever it finds is then about the
+  /// old session and must not replace the new one.
+  Future<AuthUser?> _restoreUnlessSuperseded() async {
+    final storage = ref.read(tokenStorageProvider);
+    final int started = storage.sessionsStarted;
+    final AuthUser? restored = await _restore();
+    return storage.sessionsStarted == started ? restored : state.value;
   }
 
   /// On startup: validate any stored access token against `/auth/me`. A
@@ -78,9 +95,16 @@ class BackendSessionNotifier extends AsyncNotifier<AuthUser?> {
     final startMs = StartupTrace.restoreStart();
     final storage = ref.read(tokenStorageProvider);
     final backend = ref.read(backendAuthDataSourceProvider);
+    final int started = storage.sessionsStarted;
+    final int epoch = storage.sessionEpoch;
 
     final accessToken = await storage.readAccessToken();
     if (accessToken == null) {
+      // A refresh token without an access token is what a half-failed clear
+      // leaves behind. Not awaited: startup neither waits on it nor fails.
+      if (storage.sessionsStarted == started) {
+        unawaited(storage.endSession().catchError((Object _) {}));
+      }
       StartupTrace.restoreEnd(
         outcome: RestoreOutcome.nullNoToken,
         elapsed: Duration(milliseconds: StartupTrace.elapsedMs() - startMs),
@@ -104,7 +128,7 @@ class BackendSessionNotifier extends AsyncNotifier<AuthUser?> {
         );
         return null;
       }
-      return _refreshAndRetry(storage, backend, startMs);
+      return _refreshAndRetry(storage, backend, startMs, epoch);
     }
   }
 
@@ -112,10 +136,24 @@ class BackendSessionNotifier extends AsyncNotifier<AuthUser?> {
     TokenStorage storage,
     BackendAuthDataSource backend,
     int startMs,
+    int epoch,
   ) async {
-    final refreshToken = await storage.readRefreshToken();
+    // Once someone has signed in (or out), what is stored is not this
+    // restore's session: rotating it would revoke the new pair. Checked on
+    // both sides of the read.
+    String? refreshToken;
+    if (storage.sessionEpoch == epoch) {
+      refreshToken = await storage.readRefreshToken();
+    }
+    if (storage.sessionEpoch != epoch) {
+      StartupTrace.restoreEnd(
+        outcome: RestoreOutcome.nullCleared,
+        elapsed: Duration(milliseconds: StartupTrace.elapsedMs() - startMs),
+      );
+      return null;
+    }
     if (refreshToken == null) {
-      await storage.clear();
+      await storage.endSession();
       StartupTrace.restoreEnd(
         outcome: RestoreOutcome.nullCleared,
         elapsed: Duration(milliseconds: StartupTrace.elapsedMs() - startMs),
@@ -124,10 +162,19 @@ class BackendSessionNotifier extends AsyncNotifier<AuthUser?> {
     }
     try {
       final tokens = await backend.refresh(refreshToken);
-      await storage.save(
+      final saved = await storage.saveRotated(
+        epoch,
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
       );
+      if (!saved) {
+        unawaited(_revokeSuperseded(backend, tokens.refreshToken));
+        StartupTrace.restoreEnd(
+          outcome: RestoreOutcome.nullCleared,
+          elapsed: Duration(milliseconds: StartupTrace.elapsedMs() - startMs),
+        );
+        return null;
+      }
       StartupTrace.authMeSent(attempt: AuthMeAttempt.retry);
       final user = await backend.getMe(tokens.accessToken);
       StartupTrace.restoreEnd(
@@ -153,12 +200,23 @@ class BackendSessionNotifier extends AsyncNotifier<AuthUser?> {
         );
         return null;
       }
-      await storage.clear();
+      if (storage.sessionEpoch == epoch) await storage.endSession();
       StartupTrace.restoreEnd(
         outcome: RestoreOutcome.nullCleared,
         elapsed: Duration(milliseconds: StartupTrace.elapsedMs() - startMs),
       );
       return null;
+    }
+  }
+
+  Future<void> _revokeSuperseded(
+    BackendAuthDataSource backend,
+    String refreshToken,
+  ) async {
+    try {
+      await backend.logout(refreshToken);
+    } catch (_) {
+      ref.read(signOutLogProvider)('late refresh token not revoked');
     }
   }
 
@@ -270,7 +328,7 @@ class BackendSessionNotifier extends AsyncNotifier<AuthUser?> {
     // convenience is gone on purpose.)
 
     final tokens = await backend.firebaseLogin(idToken);
-    await storage.save(
+    await storage.startSession(
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
     );
@@ -285,9 +343,26 @@ class BackendSessionNotifier extends AsyncNotifier<AuthUser?> {
   /// refresh token just lives out its natural expiry server-side instead of
   /// dying immediately. Read the refresh token *before* clearing: once
   /// storage is cleared there's nothing left to identify the session with.
+  ///
+  /// Storage can fail too (`PlatformException`). An unreadable refresh token
+  /// only costs the revoke; the clear still runs. A clear that fails throws
+  /// [signOutStorageFailedCode] and leaves the session published — the app
+  /// must not look signed out while a token is still on the device.
   Future<void> signOut() async {
     final storage = ref.read(tokenStorageProvider);
-    final refreshToken = await storage.readRefreshToken();
+    // If someone signs in while the revoke below is waiting on the network,
+    // the clear and the signed-out state are no longer ours to apply.
+    final void Function(String) log = ref.read(signOutLogProvider);
+    final int started = storage.sessionsStarted;
+    bool superseded() => storage.sessionsStarted != started;
+    String? refreshToken;
+    try {
+      refreshToken = await storage.readRefreshToken();
+    } catch (_) {
+      log('refresh token unreadable; revoke skipped');
+    }
+    // Signed in during the read: that token may be the new session's.
+    if (superseded()) return;
     if (refreshToken != null) {
       try {
         await ref.read(backendAuthDataSourceProvider).logout(refreshToken);
@@ -295,7 +370,14 @@ class BackendSessionNotifier extends AsyncNotifier<AuthUser?> {
         // Offline sign-out is normal — fall through to the local clear.
       }
     }
-    await storage.clear();
+    if (superseded()) return;
+    try {
+      await storage.endSession();
+    } catch (_) {
+      log('token clear failed; still signed in');
+      throw const AuthException(code: signOutStorageFailedCode);
+    }
+    if (superseded()) return;
     state = const AsyncData(null);
   }
 }

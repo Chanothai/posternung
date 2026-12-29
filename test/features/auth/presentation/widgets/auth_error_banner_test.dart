@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:posternung/core/strings/app_strings.dart';
+import 'package:posternung/core/theme/app_colors.dart';
 import 'package:posternung/features/auth/presentation/auth_error_display.dart';
 import 'package:posternung/features/auth/presentation/widgets/auth_error_banner.dart';
 
@@ -39,6 +40,21 @@ void main() {
       findsOneWidget,
     );
     expect(find.text(AppStrings.authRetryButton), findsNothing);
+  });
+
+  // The auth screens pass no `onDarkGround`; only the profile page does.
+  testWidgets('by default the banner keeps its red message and grey code', (
+    tester,
+  ) async {
+    await tester.pumpWidget(wrap(message: 'message', code: 'x'));
+
+    Color colorOf(Finder finder) => tester.widget<Text>(finder).style!.color!;
+
+    expect(colorOf(find.text('message')), Colors.redAccent);
+    expect(
+      colorOf(find.text('${AppStrings.authErrorCodeLabel}x')),
+      AppColors.placeholderGray,
+    );
   });
 
   testWidgets('shows the retry button for oauthLoginConflictCode when '

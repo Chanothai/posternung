@@ -19,6 +19,7 @@ class AuthErrorBanner extends StatelessWidget {
     required this.message,
     this.code,
     this.onRetry,
+    this.onDarkGround = false,
     super.key,
   });
 
@@ -29,6 +30,10 @@ class AuthErrorBanner extends StatelessWidget {
   /// [oauthLoginConflictCode] — see the class doc.
   final VoidCallback? onRetry;
 
+  /// For a banner sitting straight on `surfaceDark` rather than on an auth
+  /// card: the default red (3.2:1) and grey (4.0:1) are too faint there.
+  final bool onDarkGround;
+
   @override
   Widget build(BuildContext context) {
     final showRetry = onRetry != null && code == oauthLoginConflictCode;
@@ -36,7 +41,9 @@ class AuthErrorBanner extends StatelessWidget {
       children: [
         Text(
           message,
-          style: AppTextStyles.cardSubtitle.copyWith(color: Colors.redAccent),
+          style: AppTextStyles.cardSubtitle.copyWith(
+            color: onDarkGround ? AppColors.textPrimary : Colors.redAccent,
+          ),
           textAlign: TextAlign.center,
         ),
         if (code != null) ...[
@@ -44,7 +51,9 @@ class AuthErrorBanner extends StatelessWidget {
           Text(
             '${AppStrings.authErrorCodeLabel}$code',
             style: AppTextStyles.linkSmall.copyWith(
-              color: AppColors.placeholderGray,
+              color: onDarkGround
+                  ? AppColors.textSecondary
+                  : AppColors.placeholderGray,
             ),
             textAlign: TextAlign.center,
           ),

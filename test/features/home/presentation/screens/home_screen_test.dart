@@ -25,7 +25,7 @@ import 'package:posternung/features/poster/presentation/screens/poster_detail_sc
 
 import '../../../../support/router_harness.dart';
 
-class FakeAuthViewModel extends AuthViewModel {
+class FakeSignOutViewModel extends SignOutViewModel {
   bool signOutCalled = false;
 
   @override
@@ -68,11 +68,11 @@ PaginatedPosters _page(List<PosterSummary> items, {int? total}) =>
     );
 
 void main() {
-  late FakeAuthViewModel authViewModel;
+  late FakeSignOutViewModel signOutViewModel;
   late MockPosterRepository repository;
 
   setUp(() {
-    authViewModel = FakeAuthViewModel();
+    signOutViewModel = FakeSignOutViewModel();
     repository = MockPosterRepository();
   });
 
@@ -127,7 +127,7 @@ void main() {
 
   Widget wrap({void Function(GoRouter router)? onRouter}) => ProviderScope(
     overrides: [
-      authViewModelProvider.overrideWith(() => authViewModel),
+      signOutViewModelProvider.overrideWith(() => signOutViewModel),
       // The whole real chain above the repository runs — usecase, provider,
       // widgets — with only the network boundary faked. No real Dio anywhere.
       posterRepositoryProvider.overrideWithValue(repository),
@@ -768,7 +768,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(router.state.uri.toString(), AppRoutes.profilePath);
-      expect(authViewModel.signOutCalled, isFalse);
+      expect(signOutViewModel.signOutCalled, isFalse);
     });
 
     testWidgets('top bar collapses continuously on scroll down and recovers '
