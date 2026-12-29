@@ -486,11 +486,18 @@ abstract final class AppStrings {
   // A4-D2 #5 forbids adding one just to show it here (ADR-0020 D9, no new
   // PII surface).
   static const String profilePhoneLoginLabel = 'เข้าสู่ระบบด้วยเบอร์โทร';
+  static const String profileSupportTitle = 'ช่วยเหลือและติดต่อ';
+  static const String profileSupportLine = 'LINE $supportLineId';
   static const String profileSignOutButton = 'ออกจากระบบ';
   static const String profileSignOutConfirmTitle = 'ยืนยันการออกจากระบบ';
   static const String profileSignOutConfirmBody = 'ต้องการออกจากระบบใช่หรือไม่';
   static const String profileSignOutConfirmCancel = 'ยกเลิก';
   static const String profileSignOutConfirmConfirm = 'ออกจากระบบ';
+
+  /// What a screen reader hears on the button while it shows only a spinner.
+  static const String profileSigningOut = 'กำลังออกจากระบบ';
+  static const String profileSignOutFailed =
+      'ออกจากระบบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง';
 
   // --- Checkout (SCR-07 B1/B2/B4/B5) ---
 

@@ -394,5 +394,24 @@ void main() {
       verifyNever(() => backend.logout(any()));
       verify(() => storage.clear()).called(1);
     });
+
+    test(
+      'an unreadable refresh token skips the revoke but still clears',
+      () async {
+        when(() => storage.readAccessToken()).thenAnswer((_) async => 'a');
+        when(() => backend.getMe('a')).thenAnswer((_) async => _user());
+        when(
+          () => storage.readRefreshToken(),
+        ).thenAnswer((_) async => throw Exception('keystore'));
+
+        final container = makeContainer();
+        await container.read(backendSessionProvider.future);
+        await container.read(backendSessionProvider.notifier).signOut();
+
+        expect(container.read(backendSessionProvider).value, isNull);
+        verifyNever(() => backend.logout(any()));
+        verify(() => storage.clear()).called(1);
+      },
+    );
   });
 }

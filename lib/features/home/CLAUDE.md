@@ -150,8 +150,8 @@ is exactly what moving it behind a screen and a dialog fixes.
 - **False as of SCR-07 B7, kept only as history**: this bullet used to say
   the bottom nav's Profile tab called `signOut()` directly on tap. It
   doesn't any more — see "Bottom nav — moved to `core/widgets/`" above.
-  `authViewModelProvider.notifier.signOut()` is now called from
-  `features/profile/`'s `ProfileScreen`, behind a confirm dialog, not from
+  Sign-out is now `signOutViewModelProvider.notifier.signOut()`, called from
+  `features/profile/`'s `ProfileScreen` behind a confirm dialog, not from
   anything in this feature.
 - All SVG icons under `assets/images/` used by this feature came from Figma
   and needed two rounds of fixes: some had NaN cubic-bezier control points

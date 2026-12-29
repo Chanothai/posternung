@@ -27,6 +27,10 @@ typedef AuthErrorDisplay = ErrorDisplay;
 const oauthEmailNotVerifiedCode = 'OAUTH_EMAIL_NOT_VERIFIED';
 const oauthLoginConflictCode = 'OAUTH_LOGIN_CONFLICT';
 
+/// Sign-out could not remove the tokens from secure storage. Raised by
+/// `BackendSessionNotifier.signOut`, shown on the profile page.
+const signOutStorageFailedCode = 'sign_out_storage_failed';
+
 /// Maps an [AuthException] to a user-facing display via the shared
 /// three-step algorithm (ADR-0017 D4/D9 — see `core/error/error_display.dart`
 /// for the algorithm itself; this file owns only the auth-specific table
@@ -74,6 +78,15 @@ AuthErrorDisplay? authErrorDisplayFor(Object? error) => switch (error) {
   _ => _unhandled(error),
 };
 
+/// Debug-console note for a sign-out step that failed without stopping the
+/// user. Callers pass fixed text and error codes only — never an SDK message,
+/// a token or anything about the user.
+void logSignOutProblem(String message) {
+  if (kDebugMode) {
+    developer.log(message, name: 'auth_signout');
+  }
+}
+
 AuthErrorDisplay _unhandled(Object error) {
   if (kDebugMode) {
     developer.log(
@@ -114,4 +127,5 @@ const _authMessages = <String, String>{
   // one place all of this feature's `code`s map to Thai (D9).
   'network_error': AppStrings.authErrorNetwork,
   'server_error': AppStrings.authErrorServer,
+  signOutStorageFailedCode: AppStrings.profileSignOutFailed,
 };

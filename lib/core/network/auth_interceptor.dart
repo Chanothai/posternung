@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 
 import 'token_storage.dart';
@@ -18,6 +20,15 @@ import 'token_storage.dart';
 /// retrying with the token already in storage, and only request 1 ever
 /// actually calls `/auth/refresh`. No hand-rolled `Completer`/lock needed.
 ///
+/// ### A session that ended or changed while a request was out
+///
+/// Each request is stamped with `TokenStorage.sessionEpoch` when it is sent.
+/// Once that no longer matches (the user signed out, or someone signed in),
+/// the request is no longer this session's business: no refresh, no retry, no
+/// clear, no [onSessionExpired], and its original 401 goes onward. A refresh
+/// that was already on the wire is not written back, and the pair it returned
+/// is revoked, best-effort. This comes before the table below.
+///
 /// Pass `options.extra['skipAuth'] = true` on a request that must not carry
 /// an access token or trigger a refresh (login/register/refresh calls
 /// themselves) — see [BackendAuthDataSourceImpl].
@@ -28,8 +39,8 @@ import 'token_storage.dart';
 /// [onError] only ever reaches one of two outcomes on a 401: "the session is
 /// dead, clear it" or "something else went wrong, leave the session alone".
 /// The closed table below is what decides which — every branch in the body
-/// maps to exactly one row, and no other condition may call [storage].clear
-/// or [onSessionExpired]:
+/// maps to exactly one row, and no other condition may call
+/// [storage].endSession or [onSessionExpired]:
 ///
 /// | situation | clear + markExpired? | error sent onward |
 /// |---|---|---|
@@ -61,6 +72,7 @@ class AuthInterceptor extends QueuedInterceptor {
     required this.refreshClient,
     required this.refreshPath,
     required this.onSessionExpired,
+    this.logoutPath = '/api/v1/auth/logout',
   });
 
   final TokenStorage storage;
@@ -73,6 +85,10 @@ class AuthInterceptor extends QueuedInterceptor {
 
   final String refreshPath;
 
+  /// Where a refresh token that arrived too late is revoked. Must match
+  /// `BackendAuthDataSource`'s private `_logout` path.
+  final String logoutPath;
+
   /// Called when the session cannot be recovered client-side and must be
   /// treated as dead — see the class doc comment's table for the exact
   /// three situations this fires in: no refresh token stored, the refresh
@@ -84,6 +100,7 @@ class AuthInterceptor extends QueuedInterceptor {
 
   static const _skipAuthKey = 'skipAuth';
   static const _retriedKey = 'retried';
+  static const _epochKey = 'sessionEpoch';
 
   @override
   void onRequest(
@@ -92,6 +109,8 @@ class AuthInterceptor extends QueuedInterceptor {
   ) async {
     final skipAuth = options.extra[_skipAuthKey] == true;
     final hasAuthHeader = options.headers.containsKey('Authorization');
+    // Before the token is read, so the stamp is never newer than the token.
+    options.extra[_epochKey] ??= storage.sessionEpoch;
     if (!skipAuth && !hasAuthHeader) {
       final accessToken = await storage.readAccessToken();
       if (accessToken != null) {
@@ -112,6 +131,13 @@ class AuthInterceptor extends QueuedInterceptor {
       return;
     }
 
+    final int epoch = options.extra[_epochKey] as int? ?? storage.sessionEpoch;
+    bool sessionOver() => storage.sessionEpoch != epoch;
+    if (sessionOver()) {
+      handler.next(err);
+      return;
+    }
+
     // Did a queued 401 ahead of this one already refresh? Compare the
     // token this request failed with against what's in storage right now.
     final currentAccessToken = await storage.readAccessToken();
@@ -119,6 +145,10 @@ class AuthInterceptor extends QueuedInterceptor {
         ? null
         : 'Bearer $currentAccessToken';
     final failedWithBearer = options.headers['Authorization'] as String?;
+    if (sessionOver()) {
+      handler.next(err);
+      return;
+    }
 
     final String newAccessToken;
     if (currentBearer != null && currentBearer != failedWithBearer) {
@@ -126,8 +156,12 @@ class AuthInterceptor extends QueuedInterceptor {
       newAccessToken = currentAccessToken!;
     } else {
       final refreshToken = await storage.readRefreshToken();
+      if (sessionOver()) {
+        handler.next(err);
+        return;
+      }
       if (refreshToken == null) {
-        await storage.clear();
+        await storage.endSession();
         onSessionExpired();
         handler.next(err);
         return;
@@ -140,16 +174,25 @@ class AuthInterceptor extends QueuedInterceptor {
         );
         final data = refreshResponse.data!;
         newAccessToken = data['access_token'] as String;
-        await storage.save(
+        final newRefreshToken = data['refresh_token'] as String;
+        final saved = await storage.saveRotated(
+          epoch,
           accessToken: newAccessToken,
-          refreshToken: data['refresh_token'] as String,
+          refreshToken: newRefreshToken,
         );
+        if (!saved || sessionOver()) {
+          unawaited(_revoke(newRefreshToken));
+          handler.next(err);
+          return;
+        }
       } on DioException catch (refreshErr) {
         final refreshStatus = refreshErr.response?.statusCode;
-        if (refreshStatus != null && refreshStatus < 500) {
+        if (sessionOver()) {
+          handler.next(err);
+        } else if (refreshStatus != null && refreshStatus < 500) {
           // The refresh token itself was rejected (401) or some other 4xx —
           // there is no path left to recover this session client-side.
-          await storage.clear();
+          await storage.endSession();
           onSessionExpired();
           handler.next(err);
         } else {
@@ -176,11 +219,23 @@ class AuthInterceptor extends QueuedInterceptor {
       // `BUYER_HAS_LIVE_ORDER`, a 5xx, or a transport failure — is the
       // retried request's own business, not a session-expiry signal, and
       // must reach the caller as itself rather than as the original 401.
-      if (retryErr.response?.statusCode == 401) {
-        await storage.clear();
+      if (retryErr.response?.statusCode == 401 && !sessionOver()) {
+        await storage.endSession();
         onSessionExpired();
       }
       handler.next(retryErr);
+    }
+  }
+
+  /// Best-effort, over the bare client so it cannot come back through here.
+  Future<void> _revoke(String refreshToken) async {
+    try {
+      await refreshClient.post<void>(
+        logoutPath,
+        data: {'refresh_token': refreshToken},
+      );
+    } catch (_) {
+      // Nothing to tell anyone: the token is not on this device.
     }
   }
 }
